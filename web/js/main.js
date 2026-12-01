@@ -7,6 +7,7 @@ import { DEFAULT_SETTINGS } from "./settings.js";
 import { findParcel, findZone, findAdmin, MANUAL_LINKS } from "./lookup.js";
 import { pick as pickMarket, COUNTY_CODE, rocText } from "./market.js";
 import { drawAerial, LAYERS } from "./aerial.js";
+import { buildExport, standaloneSvg } from "./export.js";
 
 const PDFJS = new URL("vendor/pdfjs/", document.baseURI).href;   // 相對於網頁，而不是這支程式
 let pdfjsLib = null;
@@ -41,6 +42,7 @@ function renderTop() {
   const unread = lawUnread();
   $("top").innerHTML = `<h1>建築初期評估</h1>
     <div class="case">${A.view === "case" ? `<input id="caseName" aria-label="案件名稱" value="${esc(A.C.name)}">` : ""}</div>
+    ${A.view === "case" ? `<button class="pri" data-act="export-json" title="產出交給簡報系統的評估資料">匯出評估資料（JSON）</button>` : ""}
     <button data-act="go-list">案件列表</button>
     <button data-act="go-laws">法規通知${unread ? `<span class="badge">${unread}</span>` : ""}</button>
     <button data-act="go-settings">設定</button>`;
@@ -499,6 +501,37 @@ function tabMkt() {
       <button style="margin-top:8px" data-act="mk-add">加入</button>
       <p class="note">591 等民間網站不自動抓取，開價請在這裡手動輸入。</p></div>`;
 }
+// ---------- 匯出評估資料（給簡報系統） ----------
+async function exportJson() {
+  const C = A.C, R = A.R; if (!C || !R) return;
+  const code = COUNTY_CODE[C.site.county];
+  if (code && !(code in A.mk)) {
+    try { const r = await fetch(`data/plvr/${code}.json`, { cache: "no-cache" }); A.mk[code] = r.ok ? await r.json() : null; } catch { A.mk[code] = null; }
+  }
+  // 配置圖：暫時切到整塊基地的視角、一般模式，畫完再還原
+  let planSvg = null;
+  const svg = $("plan");
+  if (svg && C.parcels.length) {
+    const keep = { vb: A.vb, mode: A.mode };
+    A.vb = fitBox(); A.mode = "select"; drawPlan();
+    try { planSvg = standaloneSvg(svg); } catch { planSvg = null; }
+    A.vb = keep.vb; A.mode = keep.mode; drawPlan();
+  }
+  let data;
+  try { data = buildExport(C, R, S, { marketData: code ? A.mk[code] : null, planSvg, url: location.href.split("#")[0] }); }
+  catch (err) { console.error(err); toast("匯出失敗：資料不完整，請先完成基地與配置"); return; }
+  const d = new Date(), ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
+  const name = `評估資料_${String(C.name || "未命名").replace(/[\\/:*?"<>|]/g, "_")}_${ymd}.json`;
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  const warn = [];
+  if (!data.layout.unitCount) warn.push("目前排不出任何一戶");
+  if (!data.site.zoningConfirmed) warn.push("使用分區尚未確認");
+  if (data.site.landlocked) warn.push("袋地尚未取得通路");
+  toast(warn.length ? `已匯出，但${warn.join("、")}` : `已匯出 ${name}`);
+}
+
 async function loadMarket() {
   const C = A.C, code = COUNTY_CODE[C.site.county], box = $("mktBody"); if (!code || !box) return;
   if (!(code in A.mk)) {
@@ -606,6 +639,7 @@ document.addEventListener("click", async e => {
     case "dup": { const c = store.get(b.dataset.id); if (c) { const d = JSON.parse(JSON.stringify(c)); d.id = newCase(S).id; d.name += "（複製）"; store.save(d); renderList(); } return; }
     case "del": if (confirmDel(b)) { store.remove(b.dataset.id); renderList(); } return;
     case "export": { const blob = new Blob([JSON.stringify(store.exportAll(), null, 1)], { type: "application/json" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `建築評估備份-${new Date().toISOString().slice(0, 10)}.json`; a.click(); return; }
+    case "export-json": await exportJson(); return;
     case "tab": A.tab = b.dataset.tab; if (A.mode !== "trace") { A.mode = "select"; A.cur = null; } renderCase(); return;
     case "zoom-in": zoom(1 / 1.3); return;
     case "zoom-out": zoom(1.3); return;

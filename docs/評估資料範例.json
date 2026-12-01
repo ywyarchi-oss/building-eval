@@ -1,0 +1,342 @@
+{
+  "schema": "building-eval/1.0",
+  "generatedAt": "2026-12-01T08:00:00.000Z",
+  "app": {
+    "name": "建築初期評估系統",
+    "url": "http://localhost:8765/"
+  },
+  "units": {
+    "area": "m2 與 ping（坪）並列；1 坪 = 3.305785 m²",
+    "length": "m",
+    "money": "萬元（新臺幣）",
+    "price": "萬元／坪"
+  },
+  "disclaimer": "初步評估，實際以主管機關核定為準。建築線為推估，須申請建築線指示（定）圖確認。",
+  "case": {
+    "id": "cmx42jmhspspm",
+    "name": "1434",
+    "company": "",
+    "updated": "2026-12-01T02:19:30.375Z"
+  },
+  "site": {
+    "county": "彰化縣",
+    "town": "花壇鄉",
+    "section": "溪南段",
+    "landNos": [
+      "1434"
+    ],
+    "zoneType": "都市計畫內",
+    "planArea": "",
+    "zone": "住宅區",
+    "coverageRatio": 60,
+    "floorAreaRatio": 200,
+    "farBonus": 0,
+    "zoningConfirmed": false,
+    "zoningSource": "手動輸入",
+    "location": null,
+    "cadastral": {
+      "office": "彰化縣彰化地政事務所",
+      "issued": "115.09.18",
+      "scale": "1/500"
+    },
+    "parcels": [
+      {
+        "no": "1434",
+        "role": "主基地",
+        "measuredArea": {
+          "m2": 1828.85,
+          "ping": 553.23
+        },
+        "registeredArea": null
+      }
+    ],
+    "area": {
+      "land": {
+        "m2": 1828.85,
+        "ping": 553.23
+      },
+      "roadDeduction": {
+        "m2": 0,
+        "ping": 0
+      },
+      "base": {
+        "m2": 1828.85,
+        "ping": 553.23
+      },
+      "setbackIncluded": {
+        "m2": 0,
+        "ping": 0
+      },
+      "privateRoad": {
+        "m2": 269.44,
+        "ping": 81.5
+      }
+    },
+    "landlocked": null
+  },
+  "roads": [
+    {
+      "adjacentParcel": "1376",
+      "type": "計畫道路",
+      "width": 6,
+      "plannedWidth": null,
+      "frontage": 40.52,
+      "buildingLineSetback": 0,
+      "zoningSetback": 0,
+      "basis": "計畫道路：建築線 = 道路境界線（推估）"
+    }
+  ],
+  "buildingLineMode": "依道路推估",
+  "contactLength": 40.52,
+  "layout": {
+    "plan": "內通路兩側排列",
+    "parking": "戶外 2 車",
+    "placement": "建物從後側地界生成（保留前院）",
+    "unitCount": 12,
+    "unitWidth": 5.6,
+    "unitFootprint": {
+      "m2": 40,
+      "ping": 12.1
+    },
+    "floors": 4,
+    "buildingDepth": 7.14,
+    "perUnitFloorArea": {
+      "m2": 160,
+      "ping": 48.4
+    },
+    "frontYard": {
+      "min": 5.94,
+      "max": 9.36,
+      "minimumRule": 2
+    },
+    "rearSetback": 1.5,
+    "cars": 24,
+    "legalParking": 10,
+    "privateRoad": {
+      "width": 6,
+      "requiredWidth": 6,
+      "length": 44.9,
+      "custom": false
+    },
+    "units": [
+      {
+        "no": 1,
+        "width": 5.6,
+        "frontYard": 7.38,
+        "cars": 2,
+        "indoorParking": false
+      },
+      {
+        "no": 2,
+        "width": 5.6,
+        "frontYard": 7.81,
+        "cars": 2,
+        "indoorParking": false
+      },
+      {
+        "no": 3,
+        "width": 5.6,
+        "frontYard": 8.23,
+        "cars": 2,
+        "indoorParking": false
+      },
+      {
+        "no": 4,
+        "width": 5.6,
+        "frontYard": 8.66,
+        "cars": 2,
+        "indoorParking": false
+      },
+      {
+        "no": 5,
+        "width": 5.6,
+        "frontYard": 9.09,
+        "cars": 2,
+        "indoorParking": false
+      },
+      {
+        "no": 6,
+        "width": 5.6,
+        "frontYard": 5.94,
+        "cars": 2,
+        "indoorParking": false
+      },
+      {
+        "no": 7,
+        "width": 5.6,
+        "frontYard": 6.15,
+        "cars": 2,
+        "indoorParking": false
+      },
+      {
+        "no": 8,
+        "width": 5.6,
+        "frontYard": 6.55,
+        "cars": 2,
+        "indoorParking": false
+      },
+      {
+        "no": 9,
+        "width": 5.6,
+        "frontYard": 9.36,
+        "cars": 2,
+        "indoorParking": false
+      },
+      {
+        "no": 10,
+        "width": 5.6,
+        "frontYard": 8.86,
+        "cars": 2,
+        "indoorParking": false
+      },
+      {
+        "no": 11,
+        "width": 5.6,
+        "frontYard": 8.36,
+        "cars": 2,
+        "indoorParking": false
+      },
+      {
+        "no": 12,
+        "width": 5.6,
+        "frontYard": 7.86,
+        "cars": 2,
+        "indoorParking": false
+      }
+    ]
+  },
+  "regulation": {
+    "checkedAt": "2026-11-27",
+    "items": [
+      {
+        "item": "與建築線連接長度",
+        "rule": "≥ 2 m",
+        "design": "40.52 m",
+        "result": "符合",
+        "source": "建築技術規則建築設計施工編第 2 條"
+      },
+      {
+        "item": "私設通路寬度",
+        "rule": "≥ 6 m（長 44.90 m，總樓地板 ≥ 1,000 m²）",
+        "design": "6 m",
+        "result": "符合",
+        "source": "建築技術規則建築設計施工編第 2 條；建築法第 42 條"
+      },
+      {
+        "item": "建蔽率",
+        "rule": "1097.31 m²（60%）",
+        "design": "480.00 m²（26.25%）",
+        "result": "符合",
+        "source": "都市計畫法臺灣省施行細則第 32 條／土管要點"
+      },
+      {
+        "item": "容積率",
+        "rule": "3657.71 m²（200%）",
+        "design": "1920.00 m²（104.98%）",
+        "result": "符合",
+        "source": "建築技術規則建築設計施工編第 161、162 條"
+      },
+      {
+        "item": "法定停車",
+        "rule": "10 輛（整棟計 ⚠）",
+        "design": "24 輛",
+        "result": "符合",
+        "source": "建築技術規則建築設計施工編第 59 條（第二類，都市計畫內）"
+      },
+      {
+        "item": "建物後側距地界",
+        "rule": "≥ 1.50 m",
+        "design": "每戶後側均已留設",
+        "result": "符合",
+        "source": "使用者團隊慣例（2026-11-30 後側距地界 1.5 m；2026-12-01 建物從後側地界生成、保留前院）"
+      },
+      {
+        "item": "退縮地、通路內停車",
+        "rule": "不得設置",
+        "design": "車位均在退縮地與通路以外",
+        "result": "符合",
+        "source": "彰化縣都市設計審議原則／團隊規則"
+      },
+      {
+        "item": "騎樓／無遮簷人行道",
+        "rule": "面臨 7 m 以上計畫道路須設",
+        "design": "計畫道路 6 m，免設",
+        "result": "符合",
+        "source": "彰化縣建築管理自治條例第 5、19 條 ⚠"
+      },
+      {
+        "item": "法定空地",
+        "rule": "基地面積 − 建築面積",
+        "design": "1348.85 m²",
+        "result": "符合",
+        "source": "建築技術規則建築設計施工編第 1 條"
+      }
+    ],
+    "failCount": 0,
+    "summary": {
+      "buildingArea": {
+        "m2": 480,
+        "ping": 145.2
+      },
+      "coverageAllowed": {
+        "m2": 1097.31,
+        "ping": 331.94
+      },
+      "coverageUsedPct": 26.25,
+      "totalFloorArea": {
+        "m2": 1920,
+        "ping": 580.8
+      },
+      "farFloorArea": {
+        "m2": 1920,
+        "ping": 580.8
+      },
+      "farAllowed": {
+        "m2": 3657.71,
+        "ping": 1106.46
+      },
+      "farUsedPct": 104.98,
+      "openSpace": {
+        "m2": 1348.85,
+        "ping": 408.03
+      }
+    }
+  },
+  "market": null,
+  "finance": {
+    "items": [
+      {
+        "name": "地價",
+        "basis": "553.23 坪 × 10 萬",
+        "amount": 5532.28
+      },
+      {
+        "name": "營造",
+        "basis": "580.80 坪 × 12 萬",
+        "amount": 6969.6
+      },
+      {
+        "name": "管銷",
+        "basis": "營造 × 12%",
+        "amount": 836.35
+      }
+    ],
+    "totalCost": 13338.23,
+    "costPerUnit": 1111.52,
+    "price": {
+      "mode": "每戶總價（萬／戶）",
+      "low": 1100,
+      "high": 1250
+    },
+    "salesLow": 13200,
+    "salesHigh": 15000,
+    "profitLow": -138.23,
+    "profitHigh": 1661.77,
+    "profitPerUnitLow": -11.52,
+    "profitPerUnitHigh": 138.48
+  },
+  "conclusion": null,
+  "images": {
+    "planSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"6.9091999999999985 4.839199999999998 78.4316 100.8216\" width=\"1600\" height=\"2057\" font-family=\"Noto Sans TC, Microsoft JhengHei, sans-serif\"><defs><pattern id=\"hatch\" width=\"0.6820139130434784\" height=\"0.6820139130434784\" patternUnits=\"userSpaceOnUse\" patternTransform=\"rotate(45)\"><rect width=\"0.22733797101449277\" height=\"0.6820139130434784\" fill=\"rgba(255,180,0,0.85)\"></rect></pattern><clipPath id=\"cpAll\"><polygon points=\"27.69,53.69 28.45,59.36 32.47,60.86 34.40,74.97 42.38,73.81 41.86,83.45 61.68,87.91 64.03,80.91 60.16,72.22 53.00,56.15 58.34,53.84 63.54,51.58 67.58,49.83 64.30,22.59 24.66,31.00\"></polygon></clipPath></defs><rect x=\"6.9091999999999985\" y=\"4.839199999999998\" width=\"78.4316\" height=\"100.8216\" fill=\"#ffffff\"></rect><line x1=\"92.25\" y1=\"105.672\" x2=\"83.768\" y2=\"107.166\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"0\" y1=\"11.773\" x2=\"31.049\" y2=\"6.764\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"31.049\" y1=\"6.764\" x2=\"54.72\" y2=\"0\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"0\" y1=\"40.783\" x2=\"24.665\" y2=\"31.002\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"0\" y1=\"82.633\" x2=\"24.398\" y2=\"78.505\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"40.475\" y1=\"81.205\" x2=\"24.398\" y2=\"78.505\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"40.475\" y1=\"81.205\" x2=\"39.306\" y2=\"110.5\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"24.398\" y1=\"78.505\" x2=\"23.824\" y2=\"76.518\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"23.824\" y1=\"76.518\" x2=\"20.761\" y2=\"67.313\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"23.824\" y1=\"76.518\" x2=\"28.775\" y2=\"75.795\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"20.761\" y1=\"67.313\" x2=\"20.41\" y2=\"60.529\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"20.41\" y1=\"60.529\" x2=\"24.563\" y2=\"60.639\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"24.563\" y1=\"60.639\" x2=\"23.3\" y2=\"55.459\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"23.3\" y1=\"55.459\" x2=\"24.002\" y2=\"55.175\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"27.689\" y1=\"53.686\" x2=\"24.665\" y2=\"31.002\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"27.689\" y1=\"53.686\" x2=\"28.446\" y2=\"59.363\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"27.689\" y1=\"53.686\" x2=\"24.002\" y2=\"55.175\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"24.665\" y1=\"31.002\" x2=\"64.301\" y2=\"22.595\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"24.665\" y1=\"31.002\" x2=\"24.29\" y2=\"28.191\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"28.446\" y1=\"59.363\" x2=\"32.471\" y2=\"60.864\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"32.471\" y1=\"60.864\" x2=\"34.404\" y2=\"74.972\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"34.404\" y1=\"74.972\" x2=\"42.379\" y2=\"73.807\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"34.404\" y1=\"74.972\" x2=\"28.775\" y2=\"75.795\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"42.379\" y1=\"73.807\" x2=\"41.86\" y2=\"83.451\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"41.86\" y1=\"83.451\" x2=\"61.682\" y2=\"87.905\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"41.86\" y1=\"83.451\" x2=\"41.669\" y2=\"110.5\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"64.301\" y1=\"22.595\" x2=\"67.585\" y2=\"49.832\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"64.301\" y1=\"22.595\" x2=\"74.622\" y2=\"20.984\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"67.585\" y1=\"49.832\" x2=\"63.543\" y2=\"51.584\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"53\" y1=\"56.154\" x2=\"60.157\" y2=\"72.221\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"53\" y1=\"56.154\" x2=\"58.343\" y2=\"53.838\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"64.025\" y1=\"80.906\" x2=\"61.682\" y2=\"87.905\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"64.025\" y1=\"80.906\" x2=\"66.074\" y2=\"74.785\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"64.025\" y1=\"80.906\" x2=\"60.157\" y2=\"72.221\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"66.074\" y1=\"74.785\" x2=\"81.195\" y2=\"76.871\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"81.195\" y1=\"76.871\" x2=\"83.817\" y2=\"99.805\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"81.195\" y1=\"76.871\" x2=\"80.39\" y2=\"69.832\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"83.817\" y1=\"99.805\" x2=\"83.768\" y2=\"107.166\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"83.768\" y1=\"107.166\" x2=\"67.497\" y2=\"110.5\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"80.39\" y1=\"69.832\" x2=\"78.18\" y2=\"51.101\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"80.39\" y1=\"69.832\" x2=\"92.25\" y2=\"67.366\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"80.39\" y1=\"69.832\" x2=\"73.329\" y2=\"70.666\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"78.18\" y1=\"51.101\" x2=\"74.622\" y2=\"20.984\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"78.18\" y1=\"51.101\" x2=\"91.001\" y2=\"48.09\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"74.622\" y1=\"20.984\" x2=\"92.25\" y2=\"19.182\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"92.25\" y1=\"109.437\" x2=\"86.648\" y2=\"110.5\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"0\" y1=\"32.5\" x2=\"24.29\" y2=\"28.191\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"91.001\" y1=\"48.09\" x2=\"90.833\" y2=\"45.811\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"91.001\" y1=\"48.09\" x2=\"92.25\" y2=\"47.797\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"90.833\" y1=\"45.811\" x2=\"92.25\" y2=\"45.478\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"28.775\" y1=\"75.795\" x2=\"24.002\" y2=\"55.175\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"66.15\" y1=\"71.513\" x2=\"73.329\" y2=\"70.666\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"66.15\" y1=\"71.513\" x2=\"60.157\" y2=\"72.221\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"66.15\" y1=\"71.513\" x2=\"58.343\" y2=\"53.838\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"73.329\" y1=\"70.666\" x2=\"63.543\" y2=\"51.584\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><line x1=\"58.343\" y1=\"53.838\" x2=\"63.543\" y2=\"51.584\" stroke=\"#9aa1a8\" stroke-width=\"0.12503588405797103\"></line><polygon points=\"27.69,53.69 28.45,59.36 32.47,60.86 34.40,74.97 42.38,73.81 41.86,83.45 61.68,87.91 64.03,80.91 60.16,72.22 53.00,56.15 58.34,53.84 63.54,51.58 67.58,49.83 64.30,22.59 24.66,31.00\" fill=\"rgba(0,160,90,0.06)\" stroke=\"none\"></polygon><g clip-path=\"url(#cpAll)\"><polygon points=\"46.20,26.43 40.33,27.68 49.65,71.60 55.52,70.36\" fill=\"rgba(255,180,0,0.55)\" stroke=\"none\"></polygon></g><polygon points=\"27.69,53.69 28.45,59.36 32.47,60.86 34.40,74.97 42.38,73.81 41.86,83.45 61.68,87.91 64.03,80.91 60.16,72.22 53.00,56.15 58.34,53.84 63.54,51.58 67.58,49.83 64.30,22.59 24.66,31.00\" fill=\"none\" stroke=\"#00a05a\" stroke-width=\"0.2728055652173913\" stroke-linejoin=\"round\"></polygon><line x1=\"64.301\" y1=\"22.595\" x2=\"24.665000000000006\" y2=\"31.002\" stroke=\"#e6261f\" stroke-width=\"0.5115104347826087\" stroke-linecap=\"round\"></line><polygon points=\"26.13,30.69 27.29,36.17 25.83,36.48 24.66,31.00\" fill=\"rgba(0,160,90,0.14)\" stroke=\"none\"></polygon><polygon points=\"40.33,27.68 41.50,33.16 34.28,34.69 33.12,29.21\" fill=\"rgba(22,24,26,0.04)\" stroke=\"none\"></polygon><polygon points=\"40.40,27.97 40.92,30.42 35.53,31.56 35.02,29.11\" fill=\"rgba(22,24,26,0.08)\" stroke=\"#16181a\" stroke-width=\"0.11366898550724638\" stroke-dasharray=\"0.45467594202898554 0.3410069565217392\"></polygon><polygon points=\"40.92,30.42 41.43,32.86 36.05,34.00 35.53,31.56\" fill=\"rgba(22,24,26,0.08)\" stroke=\"#16181a\" stroke-width=\"0.11366898550724638\" stroke-dasharray=\"0.45467594202898554 0.3410069565217392\"></polygon><polygon points=\"33.12,29.21 34.28,34.69 27.29,36.17 26.13,30.69\" fill=\"rgba(10,92,255,0.22)\" stroke=\"#0a5cff\" stroke-width=\"0.15913657971014492\"></polygon><text x=\"30.21\" y=\"33.13\" font-size=\"1.3753947246376812\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#0a5cff\">1</text><polygon points=\"26.87,36.26 28.03,41.74 26.57,42.05 25.41,36.57\" fill=\"rgba(0,160,90,0.14)\" stroke=\"none\"></polygon><polygon points=\"41.50,33.16 42.66,38.63 35.02,40.25 33.86,34.78\" fill=\"rgba(22,24,26,0.04)\" stroke=\"none\"></polygon><polygon points=\"41.56,33.45 42.08,35.90 36.70,37.04 36.18,34.59\" fill=\"rgba(22,24,26,0.08)\" stroke=\"#16181a\" stroke-width=\"0.11366898550724638\" stroke-dasharray=\"0.45467594202898554 0.3410069565217392\"></polygon><polygon points=\"42.08,35.90 42.60,38.34 37.22,39.48 36.70,37.04\" fill=\"rgba(22,24,26,0.08)\" stroke=\"#16181a\" stroke-width=\"0.11366898550724638\" stroke-dasharray=\"0.45467594202898554 0.3410069565217392\"></polygon><polygon points=\"33.86,34.78 35.02,40.25 28.03,41.74 26.87,36.26\" fill=\"rgba(10,92,255,0.22)\" stroke=\"#0a5cff\" stroke-width=\"0.15913657971014492\"></polygon><text x=\"30.95\" y=\"38.69\" font-size=\"1.3753947246376812\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#0a5cff\">2</text><polygon points=\"27.62,41.83 28.78,47.30 27.31,47.61 26.15,42.14\" fill=\"rgba(0,160,90,0.14)\" stroke=\"none\"></polygon><polygon points=\"42.66,38.63 43.82,44.11 35.76,45.82 34.60,40.34\" fill=\"rgba(22,24,26,0.04)\" stroke=\"none\"></polygon><polygon points=\"42.72,38.93 43.24,41.37 37.86,42.51 37.34,40.07\" fill=\"rgba(22,24,26,0.08)\" stroke=\"#16181a\" stroke-width=\"0.11366898550724638\" stroke-dasharray=\"0.45467594202898554 0.3410069565217392\"></polygon><polygon points=\"43.24,41.37 43.76,43.82 38.38,44.96 37.86,42.51\" fill=\"rgba(22,24,26,0.08)\" stroke=\"#16181a\" stroke-width=\"0.11366898550724638\" stroke-dasharray=\"0.45467594202898554 0.3410069565217392\"></polygon><polygon points=\"34.60,40.34 35.76,45.82 28.78,47.30 27.62,41.83\" fill=\"rgba(10,92,255,0.22)\" stroke=\"#0a5cff\" stroke-width=\"0.15913657971014492\"></polygon><text x=\"31.69\" y=\"44.26\" font-size=\"1.3753947246376812\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#0a5cff\">3</text><polygon points=\"28.36,47.39 29.52,52.87 28.05,53.18 26.89,47.70\" fill=\"rgba(0,160,90,0.14)\" stroke=\"none\"></polygon><polygon points=\"43.82,44.11 44.98,49.59 36.51,51.39 35.34,45.91\" fill=\"rgba(22,24,26,0.04)\" stroke=\"none\"></polygon><polygon points=\"43.88,44.41 44.40,46.85 39.02,47.99 38.50,45.55\" fill=\"rgba(22,24,26,0.08)\" stroke=\"#16181a\" stroke-width=\"0.11366898550724638\" stroke-dasharray=\"0.45467594202898554 0.3410069565217392\"></polygon><polygon points=\"44.40,46.85 44.92,49.30 39.54,50.44 39.02,47.99\" fill=\"rgba(22,24,26,0.08)\" stroke=\"#16181a\" stroke-width=\"0.11366898550724638\" stroke-dasharray=\"0.45467594202898554 0.3410069565217392\"></polygon><polygon points=\"35.34,45.91 36.51,51.39 29.52,52.87 28.36,47.39\" fill=\"rgba(10,92,255,0.22)\" stroke=\"#0a5cff\" stroke-width=\"0.15913657971014492\"></polygon><text x=\"32.43\" y=\"49.83\" font-size=\"1.3753947246376812\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#0a5cff\">4</text><polygon points=\"29.10,52.96 30.26,58.44 28.79,58.75 27.63,53.27\" fill=\"rgba(0,160,90,0.14)\" stroke=\"none\"></polygon><polygon points=\"44.98,49.59 46.14,55.07 37.25,56.96 36.09,51.48\" fill=\"rgba(22,24,26,0.04)\" stroke=\"none\"></polygon><polygon points=\"45.04,49.88 45.56,52.33 40.18,53.47 39.66,51.03\" fill=\"rgba(22,24,26,0.08)\" stroke=\"#16181a\" stroke-width=\"0.11366898550724638\" stroke-dasharray=\"0.45467594202898554 0.3410069565217392\"></polygon><polygon points=\"45.56,52.33 46.08,54.78 40.70,55.92 40.18,53.47\" fill=\"rgba(22,24,26,0.08)\" stroke=\"#16181a\" stroke-width=\"0.11366898550724638\" stroke-dasharray=\"0.45467594202898554 0.3410069565217392\"></polygon><polygon points=\"36.09,51.48 37.25,56.96 30.26,58.44 29.10,52.96\" fill=\"rgba(10,92,255,0.22)\" stroke=\"#0a5cff\" stroke-width=\"0.15913657971014492\"></polygon><text x=\"33.17\" y=\"55.40\" font-size=\"1.3753947246376812\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#0a5cff\">5</text><polygon points=\"33.37,57.88 34.53,63.36 33.06,63.67 31.90,58.19\" fill=\"rgba(0,160,90,0.14)\" stroke=\"none\"></polygon><polygon points=\"46.16,55.17 47.33,60.65 41.52,61.88 40.35,56.40\" fill=\"rgba(22,24,26,0.04)\" stroke=\"none\"></polygon><polygon points=\"46.23,55.46 46.75,57.91 41.37,59.05 40.85,56.60\" fill=\"rgba(22,24,26,0.08)\" stroke=\"#16181a\" stroke-width=\"0.11366898550724638\" stroke-dasharray=\"0.45467594202898554 0.3410069565217392\"></polygon><polygon points=\"46.75,57.91 47.26,60.35 41.88,61.49 41.37,59.05\" fill=\"rgba(22,24,26,0.08)\" stroke=\"#16181a\" stroke-width=\"0.11366898550724638\" stroke-dasharray=\"0.45467594202898554 0.3410069565217392\"></polygon><polygon points=\"40.35,56.40 41.52,61.88 34.53,63.36 33.37,57.88\" fill=\"rgba(10,92,255,0.22)\" stroke=\"#0a5cff\" stroke-width=\"0.15913657971014492\"></polygon><text x=\"37.44\" y=\"60.32\" font-size=\"1.3753947246376812\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#0a5cff\">6</text><polygon points=\"34.33,63.40 35.49,68.88 34.02,69.19 32.86,63.71\" fill=\"rgba(0,160,90,0.14)\" stroke=\"none\"></polygon><polygon points=\"47.33,60.65 48.49,66.12 42.48,67.40 41.31,61.92\" fill=\"rgba(22,24,26,0.04)\" stroke=\"none\"></polygon><polygon points=\"47.39,60.94 47.91,63.38 42.53,64.53 42.01,62.08\" fill=\"rgba(22,24,26,0.08)\" stroke=\"#16181a\" stroke-width=\"0.11366898550724638\" stroke-dasharray=\"0.45467594202898554 0.3410069565217392\"></polygon><polygon points=\"47.91,63.38 48.43,65.83 43.05,66.97 42.53,64.53\" fill=\"rgba(22,24,26,0.08)\" stroke=\"#16181a\" stroke-width=\"0.11366898550724638\" stroke-dasharray=\"0.45467594202898554 0.3410069565217392\"></polygon><polygon points=\"41.31,61.92 42.48,67.40 35.49,68.88 34.33,63.40\" fill=\"rgba(10,92,255,0.22)\" stroke=\"#0a5cff\" stroke-width=\"0.15913657971014492\"></polygon><text x=\"38.40\" y=\"65.84\" font-size=\"1.3753947246376812\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#0a5cff\">7</text><polygon points=\"35.09,68.97 36.25,74.44 34.78,74.75 33.62,69.28\" fill=\"rgba(0,160,90,0.14)\" stroke=\"none\"></polygon><polygon points=\"48.49,66.12 49.65,71.60 43.24,72.96 42.08,67.48\" fill=\"rgba(22,24,26,0.04)\" stroke=\"none\"></polygon><polygon points=\"48.55,66.42 49.07,68.86 43.69,70.00 43.17,67.56\" fill=\"rgba(22,24,26,0.08)\" stroke=\"#16181a\" stroke-width=\"0.11366898550724638\" stroke-dasharray=\"0.45467594202898554 0.3410069565217392\"></polygon><polygon points=\"49.07,68.86 49.59,71.31 44.21,72.45 43.69,70.00\" fill=\"rgba(22,24,26,0.08)\" stroke=\"#16181a\" stroke-width=\"0.11366898550724638\" stroke-dasharray=\"0.45467594202898554 0.3410069565217392\"></polygon><polygon points=\"42.08,67.48 43.24,72.96 36.25,74.44 35.09,68.97\" fill=\"rgba(10,92,255,0.22)\" stroke=\"#0a5cff\" stroke-width=\"0.15913657971014492\"></polygon><text x=\"39.16\" y=\"71.40\" font-size=\"1.3753947246376812\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#0a5cff\">8</text><polygon points=\"62.35,23.01 63.51,28.49 64.98,28.18 63.81,22.70\" fill=\"rgba(0,160,90,0.14)\" stroke=\"none\"></polygon><polygon points=\"46.20,26.43 47.37,31.91 56.52,29.97 55.36,24.49\" fill=\"rgba(22,24,26,0.04)\" stroke=\"none\"></polygon><polygon points=\"46.27,26.73 46.78,29.17 52.16,28.03 51.65,25.59\" fill=\"rgba(22,24,26,0.08)\" stroke=\"#16181a\" stroke-width=\"0.11366898550724638\" stroke-dasharray=\"0.45467594202898554 0.3410069565217392\"></polygon><polygon points=\"46.78,29.17 47.30,31.62 52.68,30.48 52.16,28.03\" fill=\"rgba(22,24,26,0.08)\" stroke=\"#16181a\" stroke-width=\"0.11366898550724638\" stroke-dasharray=\"0.45467594202898554 0.3410069565217392\"></polygon><polygon points=\"55.36,24.49 56.52,29.97 63.51,28.49 62.35,23.01\" fill=\"rgba(10,92,255,0.22)\" stroke=\"#0a5cff\" stroke-width=\"0.15913657971014492\"></polygon><text x=\"59.43\" y=\"26.93\" font-size=\"1.3753947246376812\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#0a5cff\">9</text><polygon points=\"63.02,28.59 64.18,34.07 65.65,33.76 64.49,28.28\" fill=\"rgba(0,160,90,0.14)\" stroke=\"none\"></polygon><polygon points=\"47.37,31.91 48.53,37.39 57.19,35.55 56.03,30.07\" fill=\"rgba(22,24,26,0.04)\" stroke=\"none\"></polygon><polygon points=\"47.43,32.21 47.95,34.65 53.33,33.51 52.81,31.06\" fill=\"rgba(22,24,26,0.08)\" stroke=\"#16181a\" stroke-width=\"0.11366898550724638\" stroke-dasharray=\"0.45467594202898554 0.3410069565217392\"></polygon><polygon points=\"47.95,34.65 48.47,37.10 53.85,35.96 53.33,33.51\" fill=\"rgba(22,24,26,0.08)\" stroke=\"#16181a\" stroke-width=\"0.11366898550724638\" stroke-dasharray=\"0.45467594202898554 0.3410069565217392\"></polygon><polygon points=\"56.03,30.07 57.19,35.55 64.18,34.07 63.02,28.59\" fill=\"rgba(10,92,255,0.22)\" stroke=\"#0a5cff\" stroke-width=\"0.15913657971014492\"></polygon><text x=\"60.11\" y=\"32.51\" font-size=\"1.3753947246376812\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#0a5cff\">10</text><polygon points=\"63.69,34.17 64.85,39.65 66.32,39.34 65.16,33.86\" fill=\"rgba(0,160,90,0.14)\" stroke=\"none\"></polygon><polygon points=\"48.53,37.39 49.69,42.87 57.87,41.13 56.71,35.66\" fill=\"rgba(22,24,26,0.04)\" stroke=\"none\"></polygon><polygon points=\"48.59,37.68 49.11,40.13 54.49,38.99 53.97,36.54\" fill=\"rgba(22,24,26,0.08)\" stroke=\"#16181a\" stroke-width=\"0.11366898550724638\" stroke-dasharray=\"0.45467594202898554 0.3410069565217392\"></polygon><polygon points=\"49.11,40.13 49.63,42.57 55.01,41.43 54.49,38.99\" fill=\"rgba(22,24,26,0.08)\" stroke=\"#16181a\" stroke-width=\"0.11366898550724638\" stroke-dasharray=\"0.45467594202898554 0.3410069565217392\"></polygon><polygon points=\"56.71,35.66 57.87,41.13 64.85,39.65 63.69,34.17\" fill=\"rgba(10,92,255,0.22)\" stroke=\"#0a5cff\" stroke-width=\"0.15913657971014492\"></polygon><text x=\"60.78\" y=\"38.09\" font-size=\"1.3753947246376812\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#0a5cff\">11</text><polygon points=\"64.37,39.76 65.53,45.23 66.99,44.92 65.83,39.44\" fill=\"rgba(0,160,90,0.14)\" stroke=\"none\"></polygon><polygon points=\"49.69,42.87 50.85,48.35 58.54,46.72 57.38,41.24\" fill=\"rgba(22,24,26,0.04)\" stroke=\"none\"></polygon><polygon points=\"49.75,43.16 50.27,45.61 55.65,44.47 55.13,42.02\" fill=\"rgba(22,24,26,0.08)\" stroke=\"#16181a\" stroke-width=\"0.11366898550724638\" stroke-dasharray=\"0.45467594202898554 0.3410069565217392\"></polygon><polygon points=\"50.27,45.61 50.79,48.05 56.17,46.91 55.65,44.47\" fill=\"rgba(22,24,26,0.08)\" stroke=\"#16181a\" stroke-width=\"0.11366898550724638\" stroke-dasharray=\"0.45467594202898554 0.3410069565217392\"></polygon><polygon points=\"57.38,41.24 58.54,46.72 65.53,45.23 64.37,39.76\" fill=\"rgba(10,92,255,0.22)\" stroke=\"#0a5cff\" stroke-width=\"0.15913657971014492\"></polygon><text x=\"61.45\" y=\"43.67\" font-size=\"1.3753947246376812\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#0a5cff\">12</text><text x=\"27.36\" y=\"3.83\" font-size=\"1.2503588405797101\" font-weight=\"400\" text-anchor=\"middle\" fill=\"#5c636a\" paint-order=\"stroke\" stroke=\"#ffffff\" stroke-width=\"0.3410069565217392\">1347</text><text x=\"46.125\" y=\"14.603\" font-size=\"1.2503588405797101\" font-weight=\"400\" text-anchor=\"middle\" fill=\"#5c636a\" paint-order=\"stroke\" stroke=\"#ffffff\" stroke-width=\"0.3410069565217392\">1376</text><text x=\"12.333\" y=\"33.253\" font-size=\"1.2503588405797101\" font-weight=\"400\" text-anchor=\"middle\" fill=\"#5c636a\" paint-order=\"stroke\" stroke=\"#ffffff\" stroke-width=\"0.3410069565217392\">1376-7</text><text x=\"83.436\" y=\"35.125\" font-size=\"1.2503588405797101\" font-weight=\"400\" text-anchor=\"middle\" fill=\"#5c636a\" paint-order=\"stroke\" stroke=\"#ffffff\" stroke-width=\"0.3410069565217392\">1429</text><text x=\"91.542\" y=\"46.954\" font-size=\"1.2503588405797101\" font-weight=\"400\" text-anchor=\"middle\" fill=\"#5c636a\" paint-order=\"stroke\" stroke=\"#ffffff\" stroke-width=\"0.3410069565217392\">1429-1</text><text x=\"85.215\" y=\"59.289\" font-size=\"1.2503588405797101\" font-weight=\"400\" text-anchor=\"middle\" fill=\"#5c636a\" paint-order=\"stroke\" stroke=\"#ffffff\" stroke-width=\"0.3410069565217392\">1430</text><text x=\"86.32\" y=\"87.808\" font-size=\"1.2503588405797101\" font-weight=\"400\" text-anchor=\"middle\" fill=\"#5c636a\" paint-order=\"stroke\" stroke=\"#ffffff\" stroke-width=\"0.3410069565217392\">1431</text><text x=\"62.743\" y=\"97.768\" font-size=\"1.2503588405797101\" font-weight=\"400\" text-anchor=\"middle\" fill=\"#5c636a\" paint-order=\"stroke\" stroke=\"#ffffff\" stroke-width=\"0.3410069565217392\">1432</text><text x=\"71.966\" y=\"44.854\" font-size=\"1.2503588405797101\" font-weight=\"400\" text-anchor=\"middle\" fill=\"#5c636a\" paint-order=\"stroke\" stroke=\"#ffffff\" stroke-width=\"0.3410069565217392\">1433</text><text x=\"65.836\" y=\"63.579\" font-size=\"1.2503588405797101\" font-weight=\"400\" text-anchor=\"middle\" fill=\"#5c636a\" paint-order=\"stroke\" stroke=\"#ffffff\" stroke-width=\"0.3410069565217392\">1433-1</text><text x=\"59.575\" y=\"63.921\" font-size=\"1.2503588405797101\" font-weight=\"400\" text-anchor=\"middle\" fill=\"#5c636a\" paint-order=\"stroke\" stroke=\"#ffffff\" stroke-width=\"0.3410069565217392\">1433-2</text><text x=\"70.676\" y=\"73.349\" font-size=\"1.2503588405797101\" font-weight=\"400\" text-anchor=\"middle\" fill=\"#5c636a\" paint-order=\"stroke\" stroke=\"#ffffff\" stroke-width=\"0.3410069565217392\">1433-3</text><text x=\"46.125\" y=\"55.58\" font-size=\"1.6879844347826087\" font-weight=\"700\" text-anchor=\"middle\" fill=\"#16181a\" paint-order=\"stroke\" stroke=\"#ffffff\" stroke-width=\"0.3410069565217392\">1434</text><text x=\"24.592\" y=\"67.216\" font-size=\"1.2503588405797101\" font-weight=\"400\" text-anchor=\"middle\" fill=\"#5c636a\" paint-order=\"stroke\" stroke=\"#ffffff\" stroke-width=\"0.3410069565217392\">1436</text><text x=\"29.203\" y=\"67.839\" font-size=\"1.2503588405797101\" font-weight=\"400\" text-anchor=\"middle\" fill=\"#5c636a\" paint-order=\"stroke\" stroke=\"#ffffff\" stroke-width=\"0.3410069565217392\">1436-1</text><text x=\"33.101\" y=\"77.715\" font-size=\"1.2503588405797101\" font-weight=\"400\" text-anchor=\"middle\" fill=\"#5c636a\" paint-order=\"stroke\" stroke=\"#ffffff\" stroke-width=\"0.3410069565217392\">1437</text><text x=\"20.238\" y=\"95.004\" font-size=\"1.2503588405797101\" font-weight=\"400\" text-anchor=\"middle\" fill=\"#5c636a\" paint-order=\"stroke\" stroke=\"#ffffff\" stroke-width=\"0.3410069565217392\">1438</text><text x=\"13.844\" y=\"57.942\" font-size=\"1.2503588405797101\" font-weight=\"400\" text-anchor=\"middle\" fill=\"#5c636a\" paint-order=\"stroke\" stroke=\"#ffffff\" stroke-width=\"0.3410069565217392\">1439</text><text x=\"79.873\" y=\"109.382\" font-size=\"1.2503588405797101\" font-weight=\"400\" text-anchor=\"middle\" fill=\"#5c636a\" paint-order=\"stroke\" stroke=\"#ffffff\" stroke-width=\"0.3410069565217392\">1449</text><text transform=\"translate(43.86,23.86) rotate(348.0)\" font-size=\"1.2503588405797101\" text-anchor=\"middle\" fill=\"#e6261f\" paint-order=\"stroke\" stroke=\"#ffffff\" stroke-width=\"0.3410069565217392\">1376・6 m</text><line x1=\"64.301\" y1=\"22.595\" x2=\"24.665\" y2=\"31.002\" stroke=\"#0a5cff\" stroke-width=\"0.7956828985507247\" stroke-opacity=\".45\" stroke-linecap=\"round\"></line><g transform=\"translate(8.500565797101448,103.61475826086956)\"><line x1=\"0\" y1=\"0\" x2=\"10\" y2=\"0\" stroke=\"#16181a\" stroke-width=\"0.22733797101449277\"></line><text x=\"10.682013913043479\" y=\"0.43762559420289854\" font-size=\"1.2503588405797101\" fill=\"#16181a\">10 m</text></g></svg>"
+  }
+}

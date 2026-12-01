@@ -9,6 +9,7 @@ import { edgeNeighbors } from "../web/js/cadastral.js";
 import { DEFAULT_SETTINGS } from "../web/js/settings.js";
 import { pick, roadOf } from "../web/js/market.js";
 import { parseCsv } from "../scripts/lib.mjs";
+import { buildExport, standaloneSvg, SCHEMA } from "../web/js/export.js";
 
 const DIR = path.dirname(new URL(import.meta.url).pathname);
 const S = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
@@ -132,6 +133,31 @@ console.log("彰化縣地號查詢（縣府 find 回應，2026-12-01 實測格�
   const r2 = await findParcel({ county: "彰化縣", town: "花壇鄉", section: "不存在段", landno: "1434" });
   ok("地段不符時回報查無", !r2.ok);
   globalThis.fetch = realFetch;
+}
+
+console.log("匯出評估資料（JSON）");
+{
+  const C = caseFrom(fx("1434"));
+  Object.assign(C.site, { zoneType: "nonurban", zone: "特定農業區", bc: 60, far: 240, confirmed: true, road: "溪南街" });
+  C.roads = [{ label: "1376", type: "plan", width: 6, edgeKeys: [] }];
+  C.market.manual = [{ name: "對面新建案開價", total: 1380, note: "4 房" }];
+  const R = compute(C, S);
+  const mk = { updated: "2026-11-22", rows: [["花壇鄉", "花壇鄉溪南街1號", "1150915", 1190, 25.99, 45.79, 33.56, 1.9, 3, "", 0, "溪南街", "a"], ["花壇鄉", "花壇鄉中山路二段2號", "1150715", 1080, 20.9, 51.66, 23.34, 34, 4, "", 0, "中山路二段", "b"]] };
+  C.market.picks = ["a"];
+  const svgEl = { outerHTML: '<svg id="plan" role="img" viewBox="0 0 100 50"><rect fill="var(--bg)"/><polygon fill="color-mix(in srgb,var(--yel) 70%,transparent)"/></svg>', getAttribute: () => "0 0 100 50" };
+  const planSvg = standaloneSvg(svgEl);
+  const X = buildExport(C, R, S, { marketData: mk, planSvg, url: "https://example.test/" });
+  const J = JSON.parse(JSON.stringify(X));
+  ok("schema 版本", J.schema === SCHEMA && SCHEMA === "building-eval/1.0");
+  ok("戶數與每戶明細一致", J.layout.unitCount === R.n && J.layout.units.length === R.n && R.n === 12, J.layout.unitCount);
+  ok("面積同時有 m² 與坪", near(J.site.area.land.m2, 1828.85, .1) && near(J.site.area.land.ping, 1828.85 / 3.305785, .05), JSON.stringify(J.site.area.land));
+  ok("法規逐項帶結果文字", J.regulation.items.length === R.checks.length && J.regulation.items.every(i => ["符合", "不符", "待查"].includes(i.result)) && J.regulation.failCount === 0);
+  ok("前院資訊", J.layout.frontYard.min >= 5.5 - 1e-6 && J.layout.frontYard.minimumRule === 2);
+  ok("行情：只放勾選的案例＋手動案例", J.market.cases.length === 1 && J.market.cases[0].address === "花壇鄉溪南街1號" && J.market.manualCases.length === 1 && J.market.dataUpdated === "2026-11-22");
+  ok("財務：成本與損益", J.finance.totalCost > 0 && J.finance.salesHigh >= J.finance.salesLow && J.finance.items.length > 0);
+  ok("道路資料", J.roads.length === 1 && J.roads[0].type === "計畫道路" && near(J.roads[0].frontage, 40.52, .05));
+  ok("配置圖 SVG 不含 CSS 變數", /^<svg xmlns=/.test(J.images.planSvg) && !/var\(--|color-mix|id="plan"/.test(J.images.planSvg) && /rgba\(255,180,0,0\.70\)/.test(J.images.planSvg) && /width="1600" height="800"/.test(J.images.planSvg), J.images.planSvg);
+  ok("結論欄保留空白", J.conclusion === null && J.disclaimer.length > 0);
 }
 
 // 選擇性：直接讀 PDF
