@@ -95,6 +95,23 @@ console.log("驗收案例 2：彰化縣花壇鄉溪南段 1434（2026-11-30）")
   C.bl = { mode: "draw", lines: [{ a: [24.6, 34.2], b: [64.3, 25.7], flip: false, type: "road" }, { a: [27, 31.5], b: [29.5, 50], flip: false, type: "setback" }] };
   R = compute(C, S);
   ok("手畫兩條建築線：退讓道路不計入基地、退縮建築計入", R.roadZoneArea > 100 && R.setbackArea > 20 && near(R.base, R.ownArea - R.roadZoneArea, 1e-6), `${R.roadZoneArea} ${R.setbackArea}`);
+  {
+    const bent = [[42.2, 77.3], [49.0, 76.8], [55.6, 75.5], [59.4, 73.9], [61.0, 72.9]];
+    C.bl = { mode: "draw", lines: [{ pts: bent, flip: false, type: "setback" }] };
+    const Rp = compute(C, S);
+    C.bl = { mode: "draw", lines: [{ a: bent[0], b: bent[4], flip: false, type: "setback" }] };
+    const Rs = compute(C, S);
+    ok("手畫多點建築線（微彎 5 點）：方向相近的段合成基準線，戶數不少於直線", Rp.n >= Rs.n && Rp.n >= 11 && Rp.bls.length === 1, `${Rp.n} vs ${Rs.n}`);
+    ok("舊格式（a、b 兩點）仍可讀", Rs.bls.length === 1 && Rs.n > 0);
+    const L3 = [[64.9, 25.55], [27.3, 33.5], [30.1, 54.3]];
+    C.bl = { mode: "draw", lines: [{ pts: L3, flip: false, type: "setback" }] };
+    const Rl = compute(C, S);
+    C.bl = { mode: "draw", lines: [{ pts: [L3[0], L3[1]], flip: false, type: "setback" }, { pts: [L3[1], L3[2]], flip: false, type: "setback" }] };
+    const R2 = compute(C, S);
+    ok("L 形折線：兩條排戶基準線，轉角補滿（退縮面積比分兩條畫大）", Rl.bls.length === 2 && Rl.setbackArea > R2.setbackArea + 3 && Rl.n === R2.n, `${Rl.bls.length} ${Rl.setbackArea.toFixed(1)} ${R2.setbackArea.toFixed(1)} ${Rl.n}/${R2.n}`);
+    C.bl = { mode: "draw", lines: [{ pts: L3, flip: true, type: "setback" }] };
+    ok("翻轉：整條折線的道路側一起換邊", compute(C, S).setbackArea > 1000);
+  }
 }
 
 console.log("驗收案例 1：彰化縣埤頭鄉稻香段 555-9（袋地＋私設通路）");

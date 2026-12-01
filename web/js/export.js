@@ -1,7 +1,7 @@
 // 匯出評估資料（JSON），交給其他系統產生簡報
 // 格式說明見 docs/評估資料格式.md；欄位有變動時要更新 SCHEMA 版本
 import * as G from "./geom.js";
-import { PARK, PLAN, ROLE } from "./engine.js";
+import { PARK, PLAN, ROLE, linePts } from "./engine.js";
 import { pick as pickMarket, rocText } from "./market.js";
 
 export const SCHEMA = "building-eval/1.0";
@@ -67,7 +67,7 @@ export function buildExport(C, R, S, opt = {}) {
     },
 
     roads: C.bl.mode === "draw"
-      ? (C.bl.lines || []).map((l, i) => ({ label: `手畫建築線 ${i + 1}`, length: r2(G.dist(l.a, l.b)), outsideTreatment: l.type === "road" ? "退讓道路（不計入基地）" : "退縮建築（計入基地）" }))
+      ? (C.bl.lines || []).map((l, i) => { const P = linePts(l); return { label: `手畫建築線 ${i + 1}`, length: r2(P.slice(1).reduce((t, q, j) => t + G.dist(q, P[j]), 0)), points: P.length, outsideTreatment: l.type === "road" ? "退讓道路（不計入基地）" : "退縮建築（計入基地）" }; })
       : (R.roads || []).map(r => ({ adjacentParcel: r.label, type: ROAD_TYPE[r.type] || r.type, width: +r.width || null, plannedWidth: +r.planWidth || null, frontage: r2(r.frontage), buildingLineSetback: r2(r.sb), zoningSetback: +r.setback || 0, basis: r.why || "" })),
     buildingLineMode: C.bl.mode === "draw" ? "手畫" : "依道路推估",
     contactLength: r2(R.contact),

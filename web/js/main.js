@@ -1,6 +1,6 @@
 // 建築初期評估系統 — 畫面
 import * as G from "./geom.js";
-import { compute, newCase, PARK, PLAN, ROLE, optionCombos, optionRow, rankOptions } from "./engine.js";
+import { compute, newCase, PARK, PLAN, ROLE, optionCombos, optionRow, rankOptions, linePts } from "./engine.js";
 import { parseCadastralPdf, edgeNeighbors, renderPageImage } from "./cadastral.js";
 import { store } from "./store.js";
 import { DEFAULT_SETTINGS } from "./settings.js";
@@ -156,7 +156,7 @@ function renderHint() {
   const t = {
     select: "點地界的邊可設定臨路；拖曳可移動圖面",
     trace: `描繪基地：依序點基地角點（已點 ${n} 點），完成後到「基地」頁按「完成描繪」`,
-    bl: `手畫建築線：點兩點畫一條（已點 ${n} 點）`,
+    bl: n < 2 ? `手畫建築線：依序點起點、轉折點、終點（已點 ${n} 點）` : `手畫建築線：已點 ${n} 點。繼續點轉折點；完成請按「完成這條線」、再點一次最後一點，或按 Enter`,
     path: `手畫通路：依序點中心線（已點 ${n} 點），完成後按「完成這條」`
   }[A.mode];
   h.textContent = t || "";
@@ -194,7 +194,9 @@ function drawPlan() {
   C.parcels.forEach(p => { if (p.role !== "ignore") s += pg(p.poly, `fill="none" stroke="var(--grn)" stroke-width="${sw * 2.4}" stroke-linejoin="round"`); });
   if (R && R.ok) {
     // 建築線
-    R.bls.forEach(b => { const a = b.f.at(0, b.sb), c = b.f.at(b.f.len, b.sb); s += `<line x1="${a[0]}" y1="${a[1]}" x2="${c[0]}" y2="${c[1]}" stroke="var(--red)" stroke-width="${sw * (R.main && R.main.key === b.key ? 4.5 : 3)}" stroke-linecap="round"/>`; });
+    R.bls.forEach(b => { const w = sw * (R.main && R.main.key === b.key ? 4.5 : 3);
+      if (b.pts) { s += `<polyline points="${b.pts.map(pt).join(" ")}" fill="none" stroke="var(--red)" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`; return; }
+      const a = b.f.at(0, b.sb), c = b.f.at(b.f.len, b.sb); s += `<line x1="${a[0]}" y1="${a[1]}" x2="${c[0]}" y2="${c[1]}" stroke="var(--red)" stroke-width="${w}" stroke-linecap="round"/>`; });
     // 分戶
     R.units.forEach((u, i) => {
       if (u.back) s += pg(u.back, `fill="color-mix(in srgb,var(--grn) 14%,transparent)" stroke="none"`);
@@ -220,7 +222,7 @@ function drawPlan() {
   // 選取的邊
   if (A.sel && R && R.bedges) { const e = R.bedges.find(x => x.key === A.sel); if (e) s += `<line x1="${e.a[0]}" y1="${e.a[1]}" x2="${e.b[0]}" y2="${e.b[1]}" stroke="var(--blu)" stroke-width="${sw * 7}" stroke-opacity=".45" stroke-linecap="round"/>`; }
   // 手畫中的線
-  if (C.bl.mode === "draw") (C.bl.lines || []).forEach((l, i) => { s += `<circle cx="${l.a[0]}" cy="${l.a[1]}" r="${px * 4}" fill="var(--red)"/><circle cx="${l.b[0]}" cy="${l.b[1]}" r="${px * 4}" fill="var(--red)"/>`; const m = G.lerp(l.a, l.b, .5); s += `<text x="${m[0]}" y="${m[1] - fs * .6}" font-size="${fs}" fill="var(--red)" text-anchor="middle" font-weight="700">${i + 1}${l.type === "road" ? " 退讓道路" : ""}</text>`; });
+  if (C.bl.mode === "draw") (C.bl.lines || []).forEach((l, i) => { const P = linePts(l); if (P.length < 2) return; P.forEach(q => s += `<circle cx="${q[0]}" cy="${q[1]}" r="${px * 4}" fill="var(--red)"/>`); const k = Math.floor((P.length - 2) / 2), m = G.lerp(P[k], P[k + 1], .5); s += `<text x="${m[0]}" y="${m[1] - fs * .6}" font-size="${fs}" fill="var(--red)" text-anchor="middle" font-weight="700">${i + 1}${l.type === "road" ? " 退讓道路" : ""}</text>`; });
   if (A.cur && A.cur.length) {
     const col = A.mode === "path" ? "var(--ink)" : A.mode === "trace" ? "var(--grn)" : "var(--red)";
     s += `<polyline points="${A.cur.map(pt).join(" ")}" fill="none" stroke="${col}" stroke-width="${sw * 2.5}"/>` + A.cur.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="${px * 4.5}" fill="${col}" stroke="var(--bg)" stroke-width="${px * 1.5}"/>`).join("");
@@ -276,11 +278,23 @@ function planClick(p) {
     return;
   }
   const q = snapPt(p);
+  if (A.mode === "bl" && A.cur.length >= 2 && G.dist(q, A.cur[A.cur.length - 1]) < Math.max(.5, A.vb[2] / ($("plan").clientWidth || 600) * 10)) { finishBL(); return; }   // 再點一次最後一點＝完成
   if (A.cur.length && G.dist(q, A.cur[A.cur.length - 1]) < .3) return;
   A.cur.push(q);
-  if (A.mode === "bl" && A.cur.length === 2) { C.bl.lines.push({ a: A.cur[0], b: A.cur[1], flip: false, type: "setback" }); A.cur = []; changed(true); return; }
+  if (A.mode === "bl") { const d = document.querySelector('[data-act="bl-done"]'); if (d) d.disabled = A.cur.length < 2; }
   drawPlan(); renderHint();
 }
+
+function finishBL() {
+  const C = A.C; if (!C || A.mode !== "bl" || !A.cur) return;
+  if (A.cur.length >= 2) C.bl.lines.push({ pts: A.cur, flip: false, type: "setback" });
+  A.cur = []; changed(true);
+}
+document.addEventListener("keydown", e => {
+  if (!A.C || A.mode !== "bl" || !A.cur || !A.cur.length || e.target.closest("input,select,textarea")) return;
+  if (e.key === "Enter") { e.preventDefault(); finishBL(); }
+  else if (e.key === "Escape") { A.cur = []; drawPlan(); renderHint(); }
+});
 
 // ---------- 分頁 ----------
 const LIVE = {};
@@ -348,7 +362,7 @@ function tabBL() {
   let h = msgs();
   h += `<div class="card"><h3>建築線</h3>
     <div class="seg"><button aria-pressed="${C.bl.mode === "auto"}" data-act="bl-mode" data-v="auto">依道路推估</button><button aria-pressed="${C.bl.mode === "draw"}" data-act="bl-mode" data-v="draw">手畫建築線</button></div>
-    <p class="note">${C.bl.mode === "auto" ? "在左圖點選臨路的地界，設定道路種類與寬度，系統依法規推估建築線（建築法第 48 條、各縣市建築管理自治條例）。" : "在左圖每點兩點畫一條建築線，可畫多條；每條線外側只影響它自己長度範圍內的土地。"}</p></div>`;
+    <p class="note">${C.bl.mode === "auto" ? "在左圖點選臨路的地界，設定道路種類與寬度，系統依法規推估建築線（建築法第 48 條、各縣市建築管理自治條例）。" : "在左圖依序點起點、轉折點、終點，可畫成折線，也可畫多條；每條線外側只影響它自己長度範圍內的土地。"}</p></div>`;
   if (C.bl.mode === "auto") {
     if (sel) {
       const ri = roadOf(sel.key);
@@ -374,8 +388,8 @@ function tabBL() {
     });
   } else {
     h += `<div class="card"><h3>手畫建築線</h3>
-      <div class="seg"><button aria-pressed="${A.mode === "bl"}" data-act="mode" data-v="bl">${A.mode === "bl" ? "畫線中（點圖）" : "開始畫線"}</button><button data-act="bl-undo">取消上一點</button><button class="warn" data-act="bl-clear">全部清除</button></div>
-      <table style="margin-top:8px"><tbody>${(C.bl.lines || []).map((l, i) => `<tr><td><b style="color:var(--red)">${i + 1}</b></td><td>${f2(G.dist(l.a, l.b))} m</td>
+      <div class="seg"><button aria-pressed="${A.mode === "bl"}" data-act="mode" data-v="bl">${A.mode === "bl" ? "畫線中（點圖）" : "開始畫線"}</button><button data-act="bl-done" ${A.mode === "bl" && A.cur && A.cur.length >= 2 ? "" : "disabled"}>完成這條線</button><button data-act="bl-undo">取消上一點</button><button class="warn" data-act="bl-clear">全部清除</button></div>
+      <table style="margin-top:8px"><tbody>${(C.bl.lines || []).map((l, i) => `<tr><td><b style="color:var(--red)">${i + 1}</b></td><td>${f2(linePts(l).slice(1).reduce((t, q, j) => t + G.dist(q, linePts(l)[j]), 0))} m${linePts(l).length > 2 ? `<div class="note">${linePts(l).length} 點・${linePts(l).length - 2} 個轉折</div>` : ""}</td>
         <td><div class="seg"><button data-act="line-type" data-i="${i}">${l.type === "road" ? "退讓道路（不計基地）" : "退縮建築（計入基地）"}</button><button data-act="line-flip" data-i="${i}">翻轉</button><button class="warn" data-act="line-del" data-i="${i}">刪除</button></div></td></tr>`).join("")}</tbody></table>
       <p class="note">「退讓道路」：外側土地變成道路，不計入基地面積；「退縮建築」：仍計入基地，但不可蓋建物、不可停車。</p></div>`;
   }
@@ -672,7 +686,8 @@ document.addEventListener("click", async e => {
     case "edge-unroad": C.roads.forEach(r => r.edgeKeys = r.edgeKeys.filter(k => k !== A.sel)); C.roads = C.roads.filter(r => r.edgeKeys.length); changed(true); return;
     case "road-set": C.roads[+b.dataset.k][b.dataset.f] = b.dataset.v; changed(true); return;
     case "road-del": C.roads.splice(+b.dataset.k, 1); changed(true); return;
-    case "bl-undo": if (A.cur && A.cur.length) A.cur.pop(); else C.bl.lines.pop(); changed(true); return;
+    case "bl-done": finishBL(); return;
+    case "bl-undo": if (A.cur && A.cur.length) A.cur.pop(); else if (C.bl.lines.length) { A.mode = "bl"; A.cur = linePts(C.bl.lines.pop()).slice(0, -1); } changed(true); return;
     case "bl-clear": C.bl.lines = []; A.cur = A.mode === "bl" ? [] : null; changed(true); return;
     case "line-type": { const l = C.bl.lines[+b.dataset.i]; l.type = l.type === "road" ? "setback" : "road"; changed(true); return; }
     case "line-flip": { const l = C.bl.lines[+b.dataset.i]; l.flip = !l.flip; changed(true); return; }

@@ -62,12 +62,17 @@ export function compute(C, S, over = {}) {
   const urban = C.site.zoneType !== "nonurban";
   if (C.bl.mode === "draw") {
     (C.bl.lines || []).forEach((l, k) => {
-      const f = frameFromLine(l, all.map(p => p.poly));
-      if (!f) return;
-      let fr = 0; for (let j = 0; j < 200; j++) if (allR.inside(f.at(f.len * (j + .5) / 200, .02))) fr += f.len / 200;
+      const P = framePoly(l, all.map(p => p.poly), f => { let fr = 0; for (let j = 0; j < 200; j++) if (allR.inside(f.at(f.len * (j + .5) / 200, .02))) fr += f.len / 200; return fr; });
+      if (!P) return;
       const z = l.type === "road" ? "road" : "setback";
-      zones.push({ type: z, poly: [f.at(0, 0), f.at(f.len, 0), f.at(f.len, -300), f.at(0, -300)], label: `建築線 ${k + 1}` });
-      bls.push({ key: `L${k}`, f, sb: 0, t0: 0, frontage: fr, onBuild: true, drawn: true, idx: k, label: `建築線 ${k + 1}` });
+      P.zones.forEach(q => zones.push({ type: z, poly: q, label: `建築線 ${k + 1}` }));
+      // 每一組「方向相近的連續段」是一條排戶基準線
+      P.frames.forEach((f, r) => {
+        const multi = P.frames.length > 1, segs = P.segs.slice(f.run[0], f.run[1] + 1);
+        bls.push({ key: multi ? `L${k}-${r + 1}` : `L${k}`, f, sb: 0, t0: 0, frontage: f.frontage, onBuild: true, drawn: true, idx: k, segs,
+          pts: [segs[0].e0, ...segs.map(g => g.e1)],
+          label: `建築線 ${k + 1}${multi ? `（第 ${f.run[0] + 1}${f.run[1] > f.run[0] ? `～${f.run[1] + 1}` : ""} 段）` : P.segs.length > 1 ? `（${P.segs.length} 段合成）` : ""}` });
+      });
     });
   } else {
     (C.roads || []).forEach((rd, k) => {
@@ -223,12 +228,54 @@ export function roadSetback(rd, C, S, urban) {
   return w >= req ? { sb: 0, req, why: `現有巷道寬 ${w} m ≥ ${req} m，免退讓` } : { sb: (req - w) / 2, req, why: `現有巷道應退讓至合計 ${req} m：均等退讓，基地側退 ${((req - w) / 2).toFixed(2)} m` };
 }
 
-function frameFromLine(l, polys) {
-  const a = l.a, b = l.b, L = G.dist(a, b); if (L < .5) return null;
-  const u = G.mul(G.sub(b, a), 1 / L); let n = [-u[1], u[0]];
-  const side = s => polys.reduce((t, P) => t + G.area(G.clip(P, p => s * G.dot(G.sub(p, a), n))), 0);
-  if ((side(1) < side(-1)) !== !!l.flip) n = G.mul(n, -1);
-  return G.lineFrame(a, b, n);
+// 手畫建築線的點（舊資料是 a、b 兩點）
+export const linePts = l => l.pts || (l.a && l.b ? [l.a, l.b] : []);
+// 手畫建築線（可多點折線）：整條線的道路側一致
+//  zones：道路側區域（凸多邊形），轉折處接合
+//  frames：排戶基準線。連續、方向相近（與弦線夾角 ≤ 25°）的段合成一條直線，放在這幾段最靠基地內的位置
+export function framePoly(l, polys, frontOf) {
+  const pts = linePts(l), segs = [];
+  for (let k = 0; k + 1 < pts.length; k++) if (G.dist(pts[k], pts[k + 1]) >= .5) segs.push([pts[k], pts[k + 1]]);
+  if (!segs.length) return null;
+  // 預設：沿線兩側、深 30 m 範圍內土地面積較大的一側是基地內
+  let vote = 0;
+  segs.forEach(([a, b]) => {
+    const len = G.dist(a, b), u = G.mul(G.sub(b, a), 1 / len), nL = [-u[1], u[0]];
+    const band = sg => polys.reduce((t, P) => {
+      let o = G.clip(P, p => G.dot(G.sub(p, a), u));
+      for (const f of [p => len - G.dot(G.sub(p, a), u), p => sg * G.dot(G.sub(p, a), nL), p => 30 - sg * G.dot(G.sub(p, a), nL)]) if (o.length > 2) o = G.clip(o, f);
+      return t + (o.length > 2 ? G.area(o) : 0);
+    }, 0);
+    vote += band(1) - band(-1);
+  });
+  let sg = vote >= 0 ? 1 : -1; if (l.flip) sg = -sg;
+  const fs = segs.map(([a, b]) => { const u = G.mul(G.sub(b, a), 1 / G.dist(a, b)); return G.lineFrame(a, b, G.mul([-u[1], u[0]], sg)); });
+  const fr = frontOf || (() => 0);
+  fs.forEach(f => f.frontage = fr(f));
+  const zs = fs.map(f => [f.at(0, 0), f.at(f.len, 0), f.at(f.len, -300), f.at(0, -300)]), wedges = [];
+  for (let k = 0; k + 1 < fs.length; k++) {
+    const f1 = fs[k], f2 = fs[k + 1], c = f1.at(f1.len, 0), turn = G.dot(f2.u, f1.n);
+    if (turn < -1e-9) { zs[k] = G.clip(zs[k], p => -f2.loc(p)[1]); zs[k + 1] = G.clip(zs[k + 1], p => -f1.loc(p)[1]); }   // 往道路側轉：互相截掉重疊
+    else if (turn > 1e-9) wedges.push([c, f1.at(f1.len, -300), f2.at(0, -300)]);                                        // 往基地側轉：補轉角
+  }
+  const runs = [], cos25 = Math.cos(25 * Math.PI / 180);
+  for (let i = 0; i < fs.length;) {
+    let j = i;
+    while (j + 1 < fs.length) {
+      const a = fs[i].e0, b = fs[j + 1].e1, u = G.mul(G.sub(b, a), 1 / G.dist(a, b));
+      if (fs.slice(i, j + 2).every(f => G.dot(f.u, u) >= cos25)) j++; else break;
+    }
+    runs.push([i, j]); i = j + 1;
+  }
+  const frames = runs.map(([i, j]) => {
+    const part = fs.slice(i, j + 1), frontage = part.reduce((s2, f) => s2 + f.frontage, 0);
+    if (i === j) return Object.assign(fs[i], { run: [i, j], frontage });
+    const a = fs[i].e0, b = fs[j].e1, u = G.mul(G.sub(b, a), 1 / G.dist(a, b));
+    const n = G.mul([-u[1], u[0]], G.dot([-u[1], u[0]], fs[i].n) >= 0 ? 1 : -1);
+    const t0 = Math.max(...part.flatMap(f => [f.e0, f.e1]).map(p => G.dot(G.sub(p, a), n)));
+    return Object.assign(G.lineFrame(G.add(a, G.mul(n, t0)), G.add(b, G.mul(n, t0)), n), { run: [i, j], frontage });
+  });
+  return { segs: fs, zones: [...zs, ...wedges].filter(z => z.length > 2), frames, len: fs.reduce((s2, f) => s2 + f.len, 0) };
 }
 
 // ---------- 袋地：經通路地連接建築線 ----------
@@ -394,7 +441,7 @@ function layD(ctx, o, g, W, pathsIn) {
   } });
   // 連接檢查：起點或終點在建築線上，或接到另一條通路
   const plen = pp => pp.slice(1).reduce((s, p, i) => s + G.dist(p, pp[i]), 0);
-  const onBL = p => ctx.bls.some(bl => { const [s, t] = bl.f.loc(p); return Math.abs(t - bl.sb) < .8 && s > -.8 && s < bl.f.len + .8; });
+  const onBL = p => ctx.bls.some(bl => (bl.segs || [bl.f]).some(f => { const [s, t] = f.loc(p); const sb = bl.segs ? 0 : bl.sb; return Math.abs(t - sb) < .8 && s > -.8 && s < f.len + .8; }));
   const pathInfo = paths.map((pp, i) => {
     const s0 = pp[0], e0 = pp[pp.length - 1];
     if (onBL(s0) || onBL(e0)) return { conn: "建築線", len: plen(pp) };
