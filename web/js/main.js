@@ -1,0 +1,747 @@
+// 建築初期評估系統 — 畫面
+import * as G from "./geom.js";
+import { compute, newCase, PARK, PLAN, ROLE, optionCombos, optionRow, rankOptions } from "./engine.js";
+import { parseCadastralPdf, edgeNeighbors, renderPageImage } from "./cadastral.js";
+import { store } from "./store.js";
+import { DEFAULT_SETTINGS } from "./settings.js";
+import { findParcel, findZone, findAdmin, MANUAL_LINKS } from "./lookup.js";
+import { pick as pickMarket, COUNTY_CODE, rocText } from "./market.js";
+import { drawAerial, LAYERS } from "./aerial.js";
+
+const PDFJS = new URL("vendor/pdfjs/", document.baseURI).href;   // 相對於網頁，而不是這支程式
+let pdfjsLib = null;
+async function pdfjs() {
+  if (!pdfjsLib) { pdfjsLib = await import(PDFJS + "pdf.min.mjs"); pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + "pdf.worker.min.mjs"; }
+  return pdfjsLib;
+}
+
+let S = store.settings();
+const A = { view: "list", C: null, R: null, tab: "site", mode: "select", sel: null, cur: null, vb: null, img: null, opts: null, optsBusy: false, mk: {}, laws: null, aer: { layer: "PHOTO2", z: 17 }, lookupMsg: null };
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const f2 = x => (+x || 0).toLocaleString("zh-TW", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const f0 = x => Math.round(+x || 0).toLocaleString("zh-TW");
+const ping = m2 => G.toPing(m2);
+const areaTxt = m2 => S.units.primary === "m2" ? `${f2(m2)} m²（${f2(ping(m2))} 坪）` : `${f2(ping(m2))} 坪（${f2(m2)} m²）`;
+const areaMain = m2 => S.units.primary === "m2" ? `${f2(m2)} m²` : `${f2(ping(m2))} 坪`;
+function toast(t) { const d = document.createElement("div"); d.className = "toast"; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 3200); }
+
+// ---------- 存檔 ----------
+let saveT = null;
+function changed(full = false) {
+  recompute();
+  if (full) renderCase(); else refreshLive();
+  clearTimeout(saveT);
+  saveT = setTimeout(() => { if (A.C && !store.save(A.C, { n: A.R && A.R.n })) toast("瀏覽器空間不足，無法存檔。請匯出備份後刪除舊案件。"); }, 400);
+}
+function recompute() { A.R = A.C ? compute(A.C, S) : null; }
+
+// ---------- 頂列 ----------
+function renderTop() {
+  const unread = lawUnread();
+  $("top").innerHTML = `<h1>建築初期評估</h1>
+    <div class="case">${A.view === "case" ? `<input id="caseName" aria-label="案件名稱" value="${esc(A.C.name)}">` : ""}</div>
+    <button data-act="go-list">案件列表</button>
+    <button data-act="go-laws">法規通知${unread ? `<span class="badge">${unread}</span>` : ""}</button>
+    <button data-act="go-settings">設定</button>`;
+}
+
+// ---------- 案件列表 ----------
+function renderList() {
+  const L = store.list();
+  $("app").innerHTML = `
+  <div class="card"><h3>新案件</h3>
+    <div class="drop" id="drop"><p style="margin:0 0 8px">把<b>地籍圖謄本 PDF</b> 拖到這裡，或</p>
+    <label style="display:inline-block"><input type="file" id="newPdf" accept="application/pdf" hidden><span class="pri" style="display:inline-block;padding:8px 14px;border-radius:8px;background:var(--ink);color:var(--bg);cursor:pointer">選擇謄本 PDF</span></label>
+    <button data-act="new-blank" style="margin-left:6px">不用謄本，先建空白案件</button></div>
+    <p class="note">系統直接讀取電子謄本的向量地界與地號，著色的宗地會自動成為基地。</p></div>
+  <div class="card"><h3>案件（${L.length}）<span class="tag">只存在這台裝置</span></h3>
+    <div class="list">${L.length ? L.map(c => `<div class="caseitem"><div><b>${esc(c.name)}</b><div class="note">${esc(c.place || "尚未輸入地號")}${c.n != null ? `・${c.n} 戶` : ""}・更新 ${esc((c.updated || "").slice(0, 16).replace("T", " "))}</div></div>
+      <div class="seg"><button class="pri" data-act="open" data-id="${c.id}">開啟</button><button data-act="dup" data-id="${c.id}">複製</button><button class="warn" data-act="del" data-id="${c.id}">刪除</button></div></div>`).join("") : `<p class="note">還沒有案件。</p>`}</div>
+    <div class="seg" style="margin-top:12px"><button data-act="export">匯出全部（備份）</button><label style="margin:0"><input type="file" id="importFile" accept="application/json" hidden><span style="display:inline-block;border:1px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer">匯入備份</span></label></div>
+    <p class="note">換電腦或手機時：在舊裝置按「匯出全部」，到新裝置按「匯入備份」。</p></div>`;
+  const drop = $("drop");
+  drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("on"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("on"));
+  drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("on"); const f = e.dataTransfer.files[0]; if (f) newFromPdf(f); });
+  $("newPdf").addEventListener("change", e => e.target.files[0] && newFromPdf(e.target.files[0]));
+  $("importFile").addEventListener("change", async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try { const n = store.importAll(JSON.parse(await f.text())); S = store.settings(); toast(`已匯入 ${n} 個案件`); renderList(); } catch { toast("檔案格式不對"); }
+  });
+}
+
+async function newFromPdf(file) {
+  const C = newCase(S, file.name.replace(/\.pdf$/i, ""));
+  await loadPdfInto(C, file);
+  openCase(C);
+}
+
+async function loadPdfInto(C, file) {
+  toast("讀取謄本中…");
+  try {
+    const lib = await pdfjs();
+    const r = await parseCadastralPdf(lib, new Uint8Array(await file.arrayBuffer()), { cMapUrl: PDFJS + "cmaps/", standardFontDataUrl: PDFJS + "standard_fonts/" });
+    C.cad = { W: r.W, H: r.H, segs: r.segs, labels: r.labels, meta: { ...r.meta, raw: undefined }, file: file.name };
+    const m = r.meta;
+    if (m.county) Object.assign(C.site, { county: m.county, town: m.town, section: m.section, landnos: (m.landnos || []).join(",") });
+    if (m.section && C.name.match(/謄本|^\w{8}-|\.pdf/i) || !C.name || C.name === "新案件") C.name = `${m.section || ""}${(m.landnos || []).join("、")}`.trim() || C.name;
+    const nos = r.parcels.map(p => p.no);
+    C.parcels = r.parcels.map((p, i) => ({ no: p.no || `宗地${i + 1}`, poly: p.poly, role: "base", regArea: "", edgeLabels: edgeNeighbors(p.poly, r, nos).map(x => x.label) }));
+    C.roads = []; C.bl = { mode: "auto", lines: [] }; C.layout.paths = [];
+    A.img = null;
+    if (!C.parcels.length) {
+      A.img = r.segs.length ? null : await renderPageImage(r.page, r.viewport.frame);
+      toast("謄本沒有著色的宗地，請在圖上點選基地的角點描出基地");
+      A.mode = "trace"; A.cur = [];
+    } else toast(`讀到 ${C.parcels.length} 宗土地：${nos.join("、")}`);
+    A.vb = null;
+  } catch (e) { console.error(e); toast("無法讀取這個 PDF：" + e.message); }
+}
+
+function openCase(C) {
+  A.C = C; A.view = "case"; A.tab = A.tab || "site"; A.vb = null; A.opts = null;
+  if (!C.parcels.length && !A.cur) A.mode = "select";
+  recompute(); store.save(C, { n: A.R && A.R.n });
+  location.hash = "case";
+  render();
+}
+
+// ---------- 案件畫面 ----------
+function renderCase() {
+  const C = A.C, R = A.R;
+  $("app").innerHTML = `
+    <div class="kpis" id="kpis"></div>
+    <div class="main">
+      <div class="planbox">
+        <div class="planbar"><span class="hint" id="hint"></span>
+          <button data-act="zoom-in" aria-label="放大">＋</button><button data-act="zoom-out" aria-label="縮小">－</button><button data-act="zoom-fit">全圖</button></div>
+        <svg id="plan" role="img" aria-label="基地配置圖"></svg>
+        <div class="legend"><span><i style="background:var(--red)"></i>推估建築線</span><span><i style="border:2px solid var(--grn)"></i>基地地界</span><span><i style="background:color-mix(in srgb,var(--yel) 65%,transparent)"></i>道路退讓／私設通路</span><span><i style="background:repeating-linear-gradient(45deg,var(--yel) 0 2px,transparent 2px 5px);border:1px solid var(--yel)"></i>退縮建築</span><span><i style="background:color-mix(in srgb,var(--blu) 25%,transparent);border:1px solid var(--blu)"></i>透天建物</span><span><i style="border:1px dashed var(--seg)"></i>車位</span><span><i style="background:color-mix(in srgb,var(--grn) 22%,transparent)"></i>後側退距</span></div>
+      </div>
+      <div>
+        <div class="tabs" role="tablist">${[["site", "基地"], ["bl", "建築線"], ["lay", "配置"], ["law", "法規"], ["fin", "財務"], ["mkt", "行情"], ["aer", "航照"]].map(([k, t]) => `<button role="tab" aria-selected="${A.tab === k}" data-act="tab" data-tab="${k}">${t}</button>`).join("")}</div>
+        <div id="panel"></div>
+      </div>
+    </div>`;
+  renderTop();
+  renderPanel();
+  refreshLive();
+  bindPlan();
+}
+function refreshLive() {
+  if (A.view !== "case") return;
+  renderKpis(); drawPlan(); renderHint();
+  const live = document.querySelectorAll("[data-live]");
+  live.forEach(el => { const fn = LIVE[el.dataset.live]; if (fn) el.innerHTML = fn(); });
+}
+function renderKpis() {
+  const R = A.R; if (!R || !$("kpis")) return;
+  const fin = R.fin || {}, mid = fin.cost != null ? (fin.profitLo + fin.profitHi) / 2 : null;
+  if (R.ok && !R.main) { $("kpis").innerHTML = [["—", "可排戶數"], [areaMain(R.base), "計算用基地面積"], ["—", "私設通路寬度"], ["—", "法規不符"], ["—", "預估利潤（中位）"]].map(x => `<div class="kpi"><b>${x[0]}</b><span>${x[1]}</span></div>`).join(""); return; }
+  const k = [
+    [R.ok ? `${R.n} 戶` : "—", "可排戶數", R.ok && !R.n],
+    [R.ok ? areaMain(R.base) : "—", "計算用基地面積"],
+    [R.ok && R.W ? `${R.W} m` : "—", "私設通路寬度"],
+    [R.ok ? `${R.checks.filter(c => c.ok === false).length} 項` : "—", "法規不符", R.ok && R.checks.some(c => c.ok === false)],
+    [R.ok && R.n ? `${f0(mid)} 萬` : "—", "預估利潤（中位）", R.ok && R.n && mid < 0]
+  ];
+  $("kpis").innerHTML = k.map(x => `<div class="kpi${x[2] ? " warn" : ""}"><b>${x[0]}</b><span>${x[1]}</span></div>`).join("");
+}
+function renderHint() {
+  const h = $("hint"); if (!h) return;
+  const n = A.cur ? A.cur.length : 0;
+  const t = {
+    select: "點地界的邊可設定臨路；拖曳可移動圖面",
+    trace: `描繪基地：依序點基地角點（已點 ${n} 點），完成後到「基地」頁按「完成描繪」`,
+    bl: `手畫建築線：點兩點畫一條（已點 ${n} 點）`,
+    path: `手畫通路：依序點中心線（已點 ${n} 點），完成後按「完成這條」`
+  }[A.mode];
+  h.textContent = t || "";
+  $("plan").classList.toggle("drawing", A.mode !== "select");
+}
+
+// ---------- 平面圖 ----------
+function fitBox() {
+  const C = A.C, pts = C.parcels.flatMap(p => p.poly);
+  if (!pts.length) return C.cad ? [0, 0, C.cad.W, C.cad.H] : [0, 0, 60, 60];
+  const [x0, y0, x1, y1] = G.bbox(pts), m = Math.max(x1 - x0, y1 - y0) * .18 + 6;
+  return [x0 - m, y0 - m, x1 - x0 + 2 * m, y1 - y0 + 2 * m];
+}
+function drawPlan() {
+  const svg = $("plan"); if (!svg) return;
+  const C = A.C, R = A.R;
+  if (!A.vb) A.vb = A.mode === "trace" && C.cad ? [0, 0, C.cad.W, C.cad.H] : fitBox();
+  const [vx, vy, vw, vh] = A.vb, px = vw / (svg.clientWidth || 600);   // 每像素公尺
+  const fs = Math.max(px * 11, .6), sw = px;
+  const pt = p => `${(+p[0]).toFixed(2)},${(+p[1]).toFixed(2)}`;
+  const pg = (P, a) => `<polygon points="${P.map(pt).join(" ")}" ${a}/>`;
+  let s = `<defs><pattern id="hatch" width="${px * 6}" height="${px * 6}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="${px * 2}" height="${px * 6}" fill="color-mix(in srgb,var(--yel) 85%,transparent)"/></pattern></defs>`;
+  s += `<rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" fill="var(--bg)"/>`;
+  if (A.img && C.cad) s += `<image href="${A.img}" x="0" y="0" width="${C.cad.W}" height="${C.cad.H}" opacity=".9"/>`;
+  if (C.cad) s += C.cad.segs.map(l => `<line x1="${l[0]}" y1="${l[1]}" x2="${l[2]}" y2="${l[3]}" stroke="var(--seg)" stroke-width="${sw * 1.1}"/>`).join("");
+  const roleFill = { base: "color-mix(in srgb,var(--grn) 6%,transparent)", merge: "color-mix(in srgb,var(--grn) 6%,transparent)", "access-buy": "color-mix(in srgb,var(--yel) 30%,transparent)", "access-rent": "color-mix(in srgb,var(--yel) 18%,transparent)", ignore: "none" };
+  C.parcels.forEach(p => { if (p.role !== "ignore") s += pg(p.poly, `fill="${roleFill[p.role]}" stroke="none"`); });
+  if (R && R.ok) {
+    R.zones.forEach(z => {
+      if (z.type === "road" || z.type === "access" || z.type === "path") s += `<g clip-path="url(#cpAll)">${pg(z.poly, `fill="color-mix(in srgb,var(--yel) ${z.type === "path" ? 55 : 70}%,transparent)" stroke="none"`)}</g>`;
+      else if (z.type === "setback") s += `<g clip-path="url(#cpAll)">${pg(z.poly, `fill="url(#hatch)" stroke="none"`)}</g>`;
+    });
+    s = s.replace("</defs>", `<clipPath id="cpAll">${C.parcels.filter(p => p.role !== "ignore").map(p => pg(p.poly, "")).join("")}</clipPath></defs>`);
+  }
+  C.parcels.forEach(p => { if (p.role !== "ignore") s += pg(p.poly, `fill="none" stroke="var(--grn)" stroke-width="${sw * 2.4}" stroke-linejoin="round"`); });
+  if (R && R.ok) {
+    // 建築線
+    R.bls.forEach(b => { const a = b.f.at(0, b.sb), c = b.f.at(b.f.len, b.sb); s += `<line x1="${a[0]}" y1="${a[1]}" x2="${c[0]}" y2="${c[1]}" stroke="var(--red)" stroke-width="${sw * (R.main && R.main.key === b.key ? 4.5 : 3)}" stroke-linecap="round"/>`; });
+    // 分戶
+    R.units.forEach((u, i) => {
+      if (u.back) s += pg(u.back, `fill="color-mix(in srgb,var(--grn) 14%,transparent)" stroke="none"`);
+      if (!u.indoor) { s += pg(u.park, `fill="color-mix(in srgb,var(--ink) 4%,transparent)" stroke="none"`); u.stalls.forEach(q => s += pg(q, `fill="color-mix(in srgb,var(--ink) 8%,transparent)" stroke="var(--ink)" stroke-width="${sw}" stroke-dasharray="${px * 4} ${px * 3}"`)); }
+      s += pg(u.bld, `fill="color-mix(in srgb,var(--blu) 22%,transparent)" stroke="var(--blu)" stroke-width="${sw * 1.4}"`);
+      if (u.indoor) s += pg(u.park, `fill="color-mix(in srgb,var(--bg) 65%,transparent)" stroke="var(--ink)" stroke-width="${sw}" stroke-dasharray="${px * 4} ${px * 3}"`);
+      const c = G.centroid(u.bld);
+      s += `<text x="${c[0].toFixed(2)}" y="${(c[1] + fs * .35).toFixed(2)}" font-size="${fs * 1.1}" font-weight="700" text-anchor="middle" fill="var(--blu)">${i + 1}</text>`;
+    });
+    if (R.res && R.res.paths) R.res.paths.forEach(pp => s += `<polyline points="${pp.map(pt).join(" ")}" fill="none" stroke="var(--ink)" stroke-width="${sw}" stroke-dasharray="${px * 6} ${px * 4}"/>`);
+  }
+  // 地號標註
+  if (C.cad) C.cad.labels.forEach(l => {
+    const own = C.parcels.some(p => p.no === l.t);
+    s += `<text x="${l.x}" y="${l.y}" font-size="${own ? fs * 1.35 : fs}" font-weight="${own ? 700 : 400}" text-anchor="middle" fill="${own ? "var(--ink)" : "var(--mute)"}" paint-order="stroke" stroke="var(--bg)" stroke-width="${px * 3}">${esc(l.t)}</text>`;
+  });
+  // 道路示意文字
+  if (R && R.ok) R.bls.filter(b => !b.drawn && b.width).forEach(b => {
+    const m = b.f.at(b.f.len / 2, -Math.min(b.width, 8) / 2 - b.sb * 0), ang = Math.atan2(b.f.u[1], b.f.u[0]) * 180 / Math.PI, a2 = Math.abs(ang) > 90 ? ang + 180 : ang;
+    s += `<text transform="translate(${pt(m)}) rotate(${a2.toFixed(1)})" font-size="${fs}" text-anchor="middle" fill="var(--red)" paint-order="stroke" stroke="var(--bg)" stroke-width="${px * 3}">${esc(b.label)}・${b.width} m</text>`;
+  });
+  // 選取的邊
+  if (A.sel && R && R.bedges) { const e = R.bedges.find(x => x.key === A.sel); if (e) s += `<line x1="${e.a[0]}" y1="${e.a[1]}" x2="${e.b[0]}" y2="${e.b[1]}" stroke="var(--blu)" stroke-width="${sw * 7}" stroke-opacity=".45" stroke-linecap="round"/>`; }
+  // 手畫中的線
+  if (C.bl.mode === "draw") (C.bl.lines || []).forEach((l, i) => { s += `<circle cx="${l.a[0]}" cy="${l.a[1]}" r="${px * 4}" fill="var(--red)"/><circle cx="${l.b[0]}" cy="${l.b[1]}" r="${px * 4}" fill="var(--red)"/>`; const m = G.lerp(l.a, l.b, .5); s += `<text x="${m[0]}" y="${m[1] - fs * .6}" font-size="${fs}" fill="var(--red)" text-anchor="middle" font-weight="700">${i + 1}${l.type === "road" ? " 退讓道路" : ""}</text>`; });
+  if (A.cur && A.cur.length) {
+    const col = A.mode === "path" ? "var(--ink)" : A.mode === "trace" ? "var(--grn)" : "var(--red)";
+    s += `<polyline points="${A.cur.map(pt).join(" ")}" fill="none" stroke="${col}" stroke-width="${sw * 2.5}"/>` + A.cur.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="${px * 4.5}" fill="${col}" stroke="var(--bg)" stroke-width="${px * 1.5}"/>`).join("");
+  }
+  // 比例尺
+  const bar = [1, 2, 5, 10, 20, 50].find(v => v / px > 70) || 50;
+  s += `<g transform="translate(${vx + px * 14},${vy + vh - px * 18})"><line x1="0" y1="0" x2="${bar}" y2="0" stroke="var(--ink)" stroke-width="${sw * 2}"/><text x="${bar + px * 6}" y="${fs * .35}" font-size="${fs}" fill="var(--ink)">${bar} m</text></g>`;
+  svg.setAttribute("viewBox", A.vb.join(" "));
+  svg.innerHTML = s;
+}
+
+function bindPlan() {
+  const svg = $("plan"); if (!svg) return;
+  let down = null;
+  const toM = e => { const m = svg.getScreenCTM(); if (!m) return null; const q = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse()); return [q.x, q.y]; };
+  svg.addEventListener("pointerdown", e => { down = { x: e.clientX, y: e.clientY, vb: A.vb.slice(), moved: false }; svg.setPointerCapture(e.pointerId); });
+  svg.addEventListener("pointermove", e => {
+    if (!down) return;
+    const dx = e.clientX - down.x, dy = e.clientY - down.y;
+    if (!down.moved && Math.hypot(dx, dy) < 6) return;
+    down.moved = true;
+    const k = A.vb[2] / svg.clientWidth;
+    A.vb = [down.vb[0] - dx * k, down.vb[1] - dy * k, A.vb[2], A.vb[3]];
+    svg.setAttribute("viewBox", A.vb.join(" "));
+  });
+  svg.addEventListener("pointerup", e => { const d = down; down = null; if (d && d.moved) { drawPlan(); return; } const p = toM(e); if (p) planClick(p); });
+  svg.addEventListener("wheel", e => { e.preventDefault(); const p = toM(e); if (p) zoom(e.deltaY > 0 ? 1.2 : 1 / 1.2, p); }, { passive: false });
+}
+function zoom(k, c) {
+  const [x, y, w, h] = A.vb, cx = c ? c[0] : x + w / 2, cy = c ? c[1] : y + h / 2;
+  A.vb = [cx - (cx - x) * k, cy - (cy - y) * k, w * k, h * k]; drawPlan();
+}
+function snapPt(p) {
+  const C = A.C, px = A.vb[2] / ($("plan").clientWidth || 600), tolV = px * 12, tolE = px * 8;
+  const verts = [...C.parcels.flatMap(q => q.poly), ...(C.cad ? C.cad.segs.flatMap(s => [[s[0], s[1]], [s[2], s[3]]]) : []), ...(C.layout.paths || []).flat(), ...(A.cur || [])];
+  let best = null, bd = tolV;
+  verts.forEach(v => { const d = G.dist(v, p); if (d < bd) { bd = d; best = v; } });
+  if (best) return best.slice();
+  const edges = [...C.parcels.flatMap(q => q.poly.map((a, i) => [a, q.poly[(i + 1) % q.poly.length]])), ...(C.cad ? C.cad.segs.map(s => [[s[0], s[1]], [s[2], s[3]]]) : []), ...(C.layout.paths || []).flatMap(pp => pp.slice(1).map((b, i) => [pp[i], b]))];
+  bd = tolE;
+  edges.forEach(([a, b]) => { const r = G.nearestOnSeg(p, a, b), d = G.dist(r, p); if (d < bd) { bd = d; best = r; } });
+  return best || p;
+}
+function planClick(p) {
+  const C = A.C;
+  if (A.mode === "select") {
+    const R = A.R; if (!R || !R.bedges) return;
+    const px = A.vb[2] / ($("plan").clientWidth || 600);
+    let best = null, bd = px * 12;
+    R.bedges.forEach(e => { const d = G.distSeg(p, e.a, e.b); if (d < bd) { bd = d; best = e; } });
+    A.sel = best ? best.key : null;
+    if (best) { A.tab = "bl"; if (C.bl.mode !== "auto") C.bl.mode = "auto"; renderCase(); } else drawPlan();
+    return;
+  }
+  const q = snapPt(p);
+  if (A.cur.length && G.dist(q, A.cur[A.cur.length - 1]) < .3) return;
+  A.cur.push(q);
+  if (A.mode === "bl" && A.cur.length === 2) { C.bl.lines.push({ a: A.cur[0], b: A.cur[1], flip: false, type: "setback" }); A.cur = []; changed(true); return; }
+  drawPlan(); renderHint();
+}
+
+// ---------- 分頁 ----------
+const LIVE = {};
+function renderPanel() {
+  const el = $("panel"); if (!el) return;
+  el.innerHTML = ({ site: tabSite, bl: tabBL, lay: tabLay, law: tabLaw, fin: tabFin, mkt: tabMkt, aer: tabAer }[A.tab] || tabSite)();
+  if (A.tab === "aer") paintAerial();
+  if (A.tab === "mkt") loadMarket();
+}
+const msgs = () => (A.R && A.R.msgs || []).map(m => `<p class="msg ${m.lv}">${esc(m.t)}</p>`).join("");
+
+function tabSite() {
+  const C = A.C, s = C.site, R = A.R;
+  const lk = A.lookupMsg;
+  const plans = S.planAreas.filter(p => p.county === s.county);
+  const zoneList = Object.keys(s.zoneType === "nonurban" ? S.zoneDefaults.nonurban : (plans.find(p => p.name === s.planArea) || {}).zones || S.zoneDefaults.urban);
+  return `${msgs()}
+  <div class="card"><h3>地籍圖謄本${C.cad ? `<span class="tag">${esc(C.cad.file || "")}</span>` : ""}</h3>
+    ${C.cad && C.cad.meta ? `<p class="note">${esc([C.cad.meta.office, C.cad.meta.date && "核發 " + C.cad.meta.date, "比例尺 1/" + C.cad.meta.scale].filter(Boolean).join("・"))}${C.cad.meta.scaleFound ? "" : "（謄本上找不到比例尺，暫以 1/500 計算）"}</p>` : `<p class="note">還沒有謄本。上傳後系統會讀出地界與地號。</p>`}
+    <div class="seg"><label style="margin:0"><input type="file" id="pdfIn" accept="application/pdf" hidden><span style="display:inline-block;border:1px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer">${C.cad ? "重新上傳謄本" : "上傳謄本 PDF"}</span></label>
+    <button data-act="trace">${A.mode === "trace" ? "描繪中…" : "手動描繪基地"}</button>
+    ${A.mode === "trace" ? `<button class="pri" data-act="trace-done" ${A.cur && A.cur.length >= 3 ? "" : "disabled"}>完成描繪</button><button data-act="trace-undo">取消上一點</button><button data-act="trace-cancel">取消</button>` : ""}</div>
+    ${A.mode === "trace" ? `<p class="msg mid">在左圖依序點基地的角點（會吸附到地界線端點），點完按「完成描繪」。</p>` : ""}
+  </div>
+  ${C.parcels.length ? `<div class="card"><h3>土地<span class="tag">點選用途</span></h3>
+    <div class="scroll"><table><thead><tr><th>地號</th><th class="n">圖面面積</th><th class="n">登記面積 m²</th><th>用途</th><th></th></tr></thead><tbody>
+    ${C.parcels.map((p, i) => `<tr><td><b>${esc(p.no)}</b></td><td class="n">${f2(G.area(p.poly))} m²</td><td><input style="width:110px" type="number" step="0.01" data-f="parcel.regArea" data-i="${i}" value="${esc(p.regArea)}" placeholder="謄本未載"></td>
+      <td><select data-f="parcel.role" data-i="${i}">${Object.entries(ROLE).map(([k, t]) => `<option value="${k}" ${p.role === k ? "selected" : ""}>${t}</option>`).join("")}</select></td>
+      <td><button class="warn" data-act="parcel-del" data-i="${i}" aria-label="刪除">刪除</button></td></tr>`).join("")}
+    </tbody></table></div>
+    <p class="note">基地不臨路（袋地）時：把通路用的鄰地設成「購買作私設通路」或「承租作通路」，系統會檢討通路寬度，不足時從主基地讓出。購買整筆鄰地合併，請選「購買整筆併入」（謄本要一起申請該地號）。</p>
+    ${R && R.ok ? `<p class="msg">基地面積 ${areaTxt(R.ownArea)}${R.roadZoneArea > 0 ? `，扣除道路退讓 ${areaTxt(R.roadZoneArea)}，計算用 ${areaTxt(R.base)}` : ""}</p>` : ""}
+  </div>` : ""}
+  <div class="card"><h3>地段地號<span class="tag ${s.lookup ? "auto" : ""}">${s.lookup ? "自動查得，待確認" : "手動輸入"}</span></h3>
+    <div class="g2">
+      <div><label>縣市</label><select data-f="site.county"><option value="">請選擇</option>${Object.keys(COUNTY_CODE).map(c => `<option ${s.county === c ? "selected" : ""}>${c}</option>`).join("")}</select></div>
+      <div><label>鄉鎮市區</label><input data-f="site.town" value="${esc(s.town)}"></div>
+      <div><label>地段</label><input data-f="site.section" value="${esc(s.section)}" placeholder="例：溪南段"></div>
+      <div><label>地號（多筆用逗號）</label><input data-f="site.landnos" value="${esc(s.landnos)}" placeholder="例：1434"></div>
+    </div>
+    <div class="seg" style="margin-top:10px"><button class="pri" data-act="lookup">自動查詢位置與分區</button></div>
+    ${lk ? `<div class="msg ${lk.lv}">${lk.html}</div>` : ""}
+    <p class="note">目前可自動查詢：彰化縣、臺中市（縣市政府都市計畫地理資訊服務）。其他縣市請手動輸入，可到：${MANUAL_LINKS.map(([t, u]) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`).join("、")}</p>
+  </div>
+  <div class="card"><h3>使用分區與強度${s.confirmed ? `<span class="tag ok">已確認</span>` : `<span class="tag auto">待確認</span>`}</h3>
+    <div class="seg" style="margin-bottom:8px"><button aria-pressed="${s.zoneType !== "nonurban"}" data-act="set" data-f="site.zoneType" data-v="urban">都市計畫內</button><button aria-pressed="${s.zoneType === "nonurban"}" data-act="set" data-f="site.zoneType" data-v="nonurban">非都市土地</button></div>
+    <div class="g2">
+      ${s.zoneType !== "nonurban" ? `<div><label>都市計畫區</label><input list="plist" data-f="site.planArea" value="${esc(s.planArea)}"><datalist id="plist">${plans.map(p => `<option>${esc(p.name)}</option>`).join("")}</datalist></div>` : ""}
+      <div><label>${s.zoneType === "nonurban" ? "使用地類別" : "使用分區"}</label><input list="zlist" data-f="site.zone" value="${esc(s.zone)}"><datalist id="zlist">${zoneList.map(z => `<option>${esc(z)}</option>`).join("")}</datalist></div>
+      <div><label>建蔽率 %</label><input type="number" data-f="site.bc" value="${esc(s.bc)}"></div>
+      <div><label>容積率 %</label><input type="number" data-f="site.far" value="${esc(s.far)}"></div>
+      <div><label>容積獎勵 %（無則 0）</label><input type="number" data-f="site.bonus" value="${esc(s.bonus)}"></div>
+      <div><label>都市計畫書停車規定（每戶輛數，0＝依技術規則 §59）</label><input type="number" step="0.5" data-f="site.parkPerUnit" value="${esc(s.parkPerUnit)}"></div>
+    </div>
+    ${(() => { const pa = plans.find(p => p.name === s.planArea); return pa ? `<p class="note">範本：${esc(pa.name)}（${esc(pa.date)}）${esc(pa.note)}</p>` : `<p class="note">${esc(S.zoneDefaults.src)}。查詢結果僅供參考，正式依據為縣市政府核發的土地使用分區證明。</p>`; })()}
+    <label style="display:flex;gap:8px;align-items:center;margin-top:8px;color:var(--ink)"><input type="checkbox" data-f="site.confirmed" ${s.confirmed ? "checked" : ""}>我已確認分區、建蔽率、容積率</label>
+  </div>`;
+}
+
+function tabBL() {
+  const C = A.C, R = A.R;
+  const sel = A.sel && R && R.bedges ? R.bedges.find(e => e.key === A.sel) : null;
+  const roadOf = key => (C.roads || []).findIndex(r => (r.edgeKeys || []).includes(key));
+  const labels = C.cad ? [...new Set(C.cad.labels.map(l => l.t))].sort() : [];
+  let h = msgs();
+  h += `<div class="card"><h3>建築線</h3>
+    <div class="seg"><button aria-pressed="${C.bl.mode === "auto"}" data-act="bl-mode" data-v="auto">依道路推估</button><button aria-pressed="${C.bl.mode === "draw"}" data-act="bl-mode" data-v="draw">手畫建築線</button></div>
+    <p class="note">${C.bl.mode === "auto" ? "在左圖點選臨路的地界，設定道路種類與寬度，系統依法規推估建築線（建築法第 48 條、各縣市建築管理自治條例）。" : "在左圖每點兩點畫一條建築線，可畫多條；每條線外側只影響它自己長度範圍內的土地。"}</p></div>`;
+  if (C.bl.mode === "auto") {
+    if (sel) {
+      const ri = roadOf(sel.key);
+      h += `<div class="pop"><b>選取的地界</b>：${esc(sel.pno)} 第 ${sel.i + 1} 邊，長 ${f2(sel.len)} m
+        <div class="g2" style="margin-top:8px"><div><label>外側相鄰地號（系統判讀，可修改）</label><input list="lablist" data-f="edge.label" value="${esc(sel.label)}"><datalist id="lablist">${labels.map(l => `<option>${esc(l)}</option>`).join("")}</datalist></div>
+        <div style="align-self:end">${ri >= 0 ? `<button data-act="edge-unroad">這段不臨路</button>` : `<button class="pri" data-act="edge-road">這段臨路</button>`}</div></div>
+        <p class="note">同一個相鄰地號的其他邊會一起設定；個別邊可再取消。</p></div>`;
+    } else h += `<p class="msg mid">在左圖點一下臨路的地界。</p>`;
+    (C.roads || []).forEach((rd, k) => {
+      const info = R && R.roads ? R.roads[k] || {} : {};
+      h += `<div class="card"><h3>道路：${esc(rd.label)}<span class="tag">相接 ${f2(info.frontage || 0)} m</span></h3>
+        <div class="seg">${[["plan", "計畫道路"], ["existing", "現有巷道"], ["nonurban", "非都市道路"]].map(([v, t]) => `<button aria-pressed="${rd.type === v}" data-act="road-set" data-k="${k}" data-f="type" data-v="${v}">${t}</button>`).join("")}</div>
+        <div class="g3" style="margin-top:8px">
+          <div><label>${rd.type === "plan" ? "現況路寬 m" : "路寬 m"}</label><input type="number" step="0.1" data-f="road.width" data-k="${k}" value="${esc(rd.width)}"></div>
+          ${rd.type === "plan" ? `<div><label>計畫路寬 m</label><input type="number" step="0.1" data-f="road.planWidth" data-k="${k}" value="${esc(rd.planWidth || "")}" placeholder="同現況"></div>` : ""}
+          ${rd.type === "existing" ? `<div><label>巷道長度 m</label><input type="number" data-f="road.laneLength" data-k="${k}" value="${esc(rd.laneLength ?? "")}" placeholder="不知道就空白"></div>
+          <div><label>出口</label><select data-f="road.exits" data-k="${k}"><option value="1" ${+rd.exits !== 2 ? "selected" : ""}>單向出口</option><option value="2" ${+rd.exits === 2 ? "selected" : ""}>雙向出口</option></select></div>
+          <div><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-f="road.industrial" data-k="${k}" ${rd.industrial ? "checked" : ""}>位於工業區</label></div>` : ""}
+          <div><label>退縮建築 m（土管要點）</label><input type="number" step="0.1" data-f="road.setback" data-k="${k}" value="${esc(rd.setback || 0)}"></div>
+        </div>
+        <p class="note">${esc(info.why || "")}${info.sb > 0 ? `　→ 推估建築線退 ${f2(info.sb)} m` : ""}</p>
+        <div class="seg"><button class="warn" data-act="road-del" data-k="${k}">移除這條道路</button></div></div>`;
+    });
+  } else {
+    h += `<div class="card"><h3>手畫建築線</h3>
+      <div class="seg"><button aria-pressed="${A.mode === "bl"}" data-act="mode" data-v="bl">${A.mode === "bl" ? "畫線中（點圖）" : "開始畫線"}</button><button data-act="bl-undo">取消上一點</button><button class="warn" data-act="bl-clear">全部清除</button></div>
+      <table style="margin-top:8px"><tbody>${(C.bl.lines || []).map((l, i) => `<tr><td><b style="color:var(--red)">${i + 1}</b></td><td>${f2(G.dist(l.a, l.b))} m</td>
+        <td><div class="seg"><button data-act="line-type" data-i="${i}">${l.type === "road" ? "退讓道路（不計基地）" : "退縮建築（計入基地）"}</button><button data-act="line-flip" data-i="${i}">翻轉</button><button class="warn" data-act="line-del" data-i="${i}">刪除</button></div></td></tr>`).join("")}</tbody></table>
+      <p class="note">「退讓道路」：外側土地變成道路，不計入基地面積；「退縮建築」：仍計入基地，但不可蓋建物、不可停車。</p></div>`;
+  }
+  if (R && R.ok && R.bls.length > 1) {
+    h += `<div class="card"><h3>主要臨路（排戶依據）</h3><select data-f="layout.main"><option value="">自動（最長者）</option>${R.bls.filter(b => b.onBuild).map(b => `<option value="${esc(b.key)}" ${C.layout.main === b.key ? "selected" : ""}>${esc(b.label)}（${f2(b.frontage)} m）</option>`).join("")}</select></div>`;
+  }
+  return h;
+}
+
+function tabLay() {
+  const C = A.C, L = C.layout, R = A.R;
+  const res = R && R.res || {};
+  return `${msgs()}
+  <div class="card"><h3>分戶</h3>
+    <div class="row"><label>配置方式</label><div class="seg">${Object.entries(PLAN).map(([k, t]) => `<button aria-pressed="${L.plan === k}" data-act="set" data-f="layout.plan" data-v="${k}">${t}</button>`).join("")}</div><span></span></div>
+    ${L.plan === "D" ? `<div class="pop"><b>手畫私設通路</b>：依序點通路中心線（起點在建築線上，或接在另一條通路上），可轉折、可畫多條。
+      <div class="seg" style="margin-top:8px"><button aria-pressed="${A.mode === "path"}" data-act="path-new">新增一條通路</button><button data-act="path-done" ${A.mode === "path" && A.cur && A.cur.length >= 2 ? "" : "disabled"}>完成這條</button><button data-act="path-undo">取消上一點</button><button class="warn" data-act="path-clear">清除通路</button></div>
+      <table style="margin-top:6px"><tbody>${(L.paths || []).map((pp, i) => { const pi = (R && R.pathInfo || [])[i] || {}; return `<tr><td><b>通路 ${i + 1}</b></td><td class="n">${f2(pi.len)} m</td><td>${pi.conn ? `<span class="ok">接${esc(pi.conn)}</span>` : `<span class="ng">未連接</span>`}</td><td><button class="warn" data-act="path-del" data-i="${i}">刪除</button></td></tr>`; }).join("")}</tbody></table></div>` : ""}
+    <div class="row"><label>分戶方式</label><div class="seg"><button aria-pressed="${L.unitMode !== "count"}" data-act="set" data-f="layout.unitMode" data-v="width">指定面寬</button><button aria-pressed="${L.unitMode === "count"}" data-act="set" data-f="layout.unitMode" data-v="count">指定戶數</button></div><span></span></div>
+    ${L.unitMode === "count" ? `<div class="row"><label>戶數</label><input type="number" min="1" data-f="layout.count" value="${esc(L.count)}"><output data-live="countW"></output></div>` : `<div class="row"><label>每戶面寬</label><input type="range" min="${S.unit.wMin}" max="${S.unit.wMax}" step="0.1" data-f="layout.w" value="${L.w}"><output data-live="w"></output></div>`}
+    <div class="row"><label>每戶建築面積</label><input type="range" min="28" max="80" step="1" data-f="layout.foot" value="${L.foot}"><output data-live="foot"></output></div>
+    <div class="row"><label>樓層</label><div class="seg">${[3, 4, 5].map(n => `<button aria-pressed="${+L.floors === n}" data-act="set" data-f="layout.floors" data-v="${n}">${n} 層</button>`).join("")}</div><span></span></div>
+    <div class="row"><label>車位</label><div class="seg"><button aria-pressed="${L.park === "auto"}" data-act="set" data-f="layout.park" data-v="auto">自動</button>${Object.entries(PARK).map(([k, p]) => `<button aria-pressed="${L.park === k}" data-act="set" data-f="layout.park" data-v="${k}">${p.label}</button>`).join("")}</div><span></span></div>
+    <div class="g3">
+      <div><label>後側距地界 m</label><input type="number" step="0.1" min="0" data-f="layout.rear" value="${esc(L.rear)}"></div>
+      <div><label>私設通路寬度 m（空白＝依法規）</label><input type="number" step="0.5" min="0" data-f="layout.pw" value="${+L.pw > 0 ? L.pw : ""}" placeholder="自動"></div>
+      <div><label>陽臺 m²／層／戶</label><input type="number" step="0.5" min="0" data-f="layout.balcony" value="${esc(L.balcony || 0)}"></div>
+    </div>
+    <div data-live="layMsg"></div>
+  </div>
+  <div class="card"><h3>方案比較</h3>
+    <p class="note">系統用不同車位方式、面寬（${S.unit.wMin}～${S.unit.wMax} m 取樣）、3／4 層試排，依「法規全部符合 → 利潤」排序。</p>
+    <button class="pri" data-act="opts" ${A.optsBusy ? "disabled" : ""}>${A.optsBusy ? "計算中…" : "產生方案比較"}</button>
+    <div id="opts">${optsTable()}</div>
+  </div>`;
+}
+LIVE.w = () => `${(+A.C.layout.w).toFixed(1)} m`;
+LIVE.foot = () => `${A.C.layout.foot} m²`;
+LIVE.countW = () => A.R && A.R.res && A.R.res.w ? `面寬 ${(+A.R.res.w).toFixed(1)} m` : "";
+LIVE.layMsg = () => {
+  const R = A.R, L = A.C.layout; if (!R || !R.ok) return "";
+  const U = R.units, res = R.res || {};
+  if (!U.length) return `<p class="msg bad">排不下：每戶需深 ${f2(+L.foot / +L.w + S.stall.l)} m 以上（含前院停車）。可縮小每戶面積、改一樓室內停車，或調整建築線／通路。</p>`;
+  const ind = U[0].indoor, left = +L.foot - U[0].cars * S.stall.w * S.stall.l;
+  return `<p class="msg ${res.mode === "two" ? "" : "mid"}">排出 <b>${U.length} 戶</b>（${PLAN[res.plan] || ""}），${PARK[res.mode] ? PARK[res.mode].label : ""}，每戶深 ${f2(U[0].d)} m。
+    ${res.nA != null && res.nB != null ? `<br>同條件下：沿建築線 ${res.nA} 戶、內通路 ${res.nB} 戶。` : ""}
+    ${R.W ? `<br>私設通路寬 ${R.W} m、長 ${f2(R.L)} m${R.pathArea ? `，約 ${areaTxt(R.pathArea)}` : ""}。` : ""}
+    ${ind ? `<br>一樓扣除車位後室內約剩 <b>${f2(left)} m²</b>。` : ""}
+    ${A.C.layout.unitMode === "count" && U.length < +L.count ? `<br><span class="ng">只排得下 ${U.length} 戶</span>` : ""}</p>`;
+};
+function optsTable() {
+  if (!A.opts) return "";
+  if (!A.opts.length) return `<p class="note">沒有排得下的方案。</p>`;
+  return `<div class="scroll"><table><thead><tr><th>方案</th><th class="n">戶數</th><th class="n">面寬</th><th class="n">層</th><th class="n">每戶坪數</th><th class="n">建蔽</th><th class="n">容積</th><th class="n">利潤中位</th><th></th></tr></thead><tbody>
+  ${A.opts.map((o, i) => `<tr><td>${PLAN[o.plan] ? PLAN[o.plan].replace(/（.*）/, "") : o.plan}・${PARK[o.park].label}${o.okAll ? "" : ` <span class="ng">不符</span>`}</td><td class="n">${o.n}</td><td class="n">${o.w} m</td><td class="n">${o.floors}</td><td class="n">${f2(o.perPing)}</td><td class="n">${f2(o.cover)}%</td><td class="n">${f2(o.farPct)}%</td><td class="n">${f0(o.profit)} 萬</td><td><button data-act="opt-apply" data-i="${i}">套用</button></td></tr>`).join("")}
+  </tbody></table></div>`;
+}
+
+function tabLaw() {
+  const R = A.R; if (!R || !R.ok) return msgs();
+  const ok = v => v === null ? `<span class="tbd">待查</span>` : v ? `<span class="ok">符合</span>` : `<span class="ng">不符</span>`;
+  return `${msgs()}<div class="card"><h3>法規檢討<span class="tag">預設值查核 ${esc(S.checkedAt)}</span></h3>
+    <div class="scroll"><table><thead><tr><th>項目</th><th>法規</th><th>設計</th><th>結果</th></tr></thead><tbody>
+    ${R.checks.map(c => `<tr><td>${esc(c.item)}<div class="note">${esc(c.src || "")}</div></td><td>${esc(c.law)}</td><td>${esc(c.design)}</td><td>${ok(c.ok)}</td></tr>`).join("")}
+    </tbody></table></div>
+    <p class="note">⚠ 表示預設值待核對（見設定頁）。建築線為推估，須申請建築線指示（定）圖確認。初步評估，實際以主管機關核定為準。</p></div>
+    <div class="card"><h3>面積</h3><table><tbody>
+      <tr><td>土地面積（圖面）</td><td class="n">${areaTxt(R.ownArea)}</td></tr>
+      ${R.roadZoneArea ? `<tr><td>道路退讓（不計入基地）</td><td class="n">−${areaTxt(R.roadZoneArea)}</td></tr>` : ""}
+      <tr><td><b>計算用基地面積</b></td><td class="n"><b>${areaTxt(R.base)}</b></td></tr>
+      ${R.setbackArea ? `<tr><td>退縮建築區（計入基地）</td><td class="n">${areaTxt(R.setbackArea)}</td></tr>` : ""}
+      ${R.pathArea ? `<tr><td>私設通路</td><td class="n">${areaTxt(R.pathArea)}</td></tr>` : ""}
+      <tr><td>建築面積</td><td class="n">${areaTxt(R.bldA)}</td></tr>
+      <tr><td>總樓地板（含陽臺）</td><td class="n">${areaTxt(R.floorTotal)}</td></tr>
+      <tr><td>容積樓地板</td><td class="n">${areaTxt(R.farFloor)}</td></tr>
+    </tbody></table></div>`;
+}
+
+function tabFin() {
+  const C = A.C, F = C.finance, R = A.R;
+  const fin = R && R.fin;
+  return `<div class="card"><h3>成本項目<span class="tag">可新增、刪除、改名</span></h3>
+    <div class="scroll"><table style="min-width:600px"><thead><tr><th>項目</th><th>算法</th><th>參數</th><th class="n">金額</th><th></th></tr></thead><tbody>
+    ${F.items.map((it, i) => `<tr><td><input data-f="fin.name" data-i="${i}" value="${esc(it.name)}"></td>
+      <td style="min-width:140px"><select data-f="fin.method" data-i="${i}"><option value="area" ${it.method === "area" ? "selected" : ""}>坪數 × 單價</option><option value="pct" ${it.method === "pct" ? "selected" : ""}>某項目的 %</option><option value="fixed" ${it.method === "fixed" ? "selected" : ""}>直接輸入金額</option></select></td>
+      <td>${it.method === "area" ? `<div class="g2"><select data-f="fin.basis" data-i="${i}"><option value="land" ${it.basis !== "floor" ? "selected" : ""}>土地坪數</option><option value="floor" ${it.basis === "floor" ? "selected" : ""}>總樓地板坪數</option></select><input type="number" step="0.1" data-f="fin.unit" data-i="${i}" value="${esc(it.unit)}" aria-label="單價（萬／坪）"></div>`
+        : it.method === "pct" ? `<div class="g2"><select data-f="fin.of" data-i="${i}">${F.items.filter(x => x.method !== "pct").map(x => `<option value="${x.id}" ${it.of === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select><input type="number" step="0.5" data-f="fin.pct" data-i="${i}" value="${esc(it.pct)}" aria-label="百分比"></div>`
+        : `<input type="number" data-f="fin.amount" data-i="${i}" value="${esc(it.amount || 0)}" aria-label="金額（萬）">`}</td>
+      <td class="n" data-live="fin${i}">${fin ? f0(fin.rows[i] && fin.rows[i].value) + " 萬" : ""}</td><td><button class="warn" data-act="fin-del" data-i="${i}">刪除</button></td></tr>`).join("")}
+    </tbody></table></div>
+    <div class="seg" style="margin-top:8px"><button data-act="fin-add">新增項目</button>${C.parcels.some(p => p.role === "access-buy") ? `<button data-act="fin-add-pocket" data-v="buy">加入通路土地取得費</button>` : ""}${C.parcels.some(p => p.role === "access-rent") ? `<button data-act="fin-add-pocket" data-v="rent">加入通路租金</button>` : ""}</div>
+    <p class="note">單價單位：萬元／坪；金額單位：萬元。</p></div>
+  <div class="card"><h3>售價</h3>
+    <div class="seg"><button aria-pressed="${F.price.mode === "unit"}" data-act="set" data-f="finance.price.mode" data-v="unit">每戶總價</button><button aria-pressed="${F.price.mode === "ping"}" data-act="set" data-f="finance.price.mode" data-v="ping">每坪單價</button></div>
+    <div class="g2" style="margin-top:8px"><div><label>下限（${F.price.mode === "ping" ? "萬／坪" : "萬／戶"}）</label><input type="number" data-f="finance.price.lo" value="${esc(F.price.lo)}"></div><div><label>上限（${F.price.mode === "ping" ? "萬／坪" : "萬／戶"}）</label><input type="number" data-f="finance.price.hi" value="${esc(F.price.hi)}"></div></div>
+  </div>
+  <div class="card"><h3>結果</h3><div data-live="finRes"></div></div>`;
+}
+LIVE.finRes = () => {
+  const R = A.R; if (!R || !R.ok || !R.fin) return "";
+  const f = R.fin, n = R.n;
+  return `<table><tbody>
+    <tr><td>總成本</td><td class="n">${f0(f.cost)} 萬</td></tr>
+    <tr><td>每戶成本</td><td class="n">${f0(f.perUnitCost)} 萬（每戶約 ${f2(f.perUnitPing)} 坪）</td></tr>
+    <tr><td>銷售總額</td><td class="n">${f0(f.lo)}～${f0(f.hi)} 萬（${n} 戶）</td></tr>
+    <tr><td><b>總利潤</b></td><td class="n"><b class="${f.profitLo < 0 ? "ng" : ""}">${f0(f.profitLo)}～${f0(f.profitHi)} 萬</b></td></tr>
+    <tr><td>每戶利潤</td><td class="n">${n ? `${f0(f.profitLo / n)}～${f0(f.profitHi / n)} 萬` : "—"}</td></tr></tbody></table>`;
+};
+for (let i = 0; i < 30; i++) LIVE["fin" + i] = () => { const r = A.R && A.R.fin && A.R.fin.rows[i]; return r ? f0(r.value) + " 萬" : ""; };
+
+// ---------- 行情 ----------
+function tabMkt() {
+  const C = A.C, code = COUNTY_CODE[C.site.county];
+  return `<div class="card"><h3>周邊行情<span class="tag">內政部實價登錄</span></h3>
+    <div class="g2"><div><label>鄉鎮市區</label><input data-f="site.town" value="${esc(C.site.town)}"></div><div><label>臨路路名（同路段優先，例：溪南街）</label><input data-f="site.road" value="${esc(C.site.road || "")}"></div></div>
+    <div id="mktBody">${code ? `<p class="note">載入中…</p>` : `<p class="msg mid">請先在「基地」頁選擇縣市。</p>`}</div></div>
+    <div class="card"><h3>手動新增（新建案開價等）</h3>
+      <table><tbody>${(C.market.manual || []).map((m, i) => `<tr><td>${esc(m.name)}</td><td class="n">${f0(m.total)} 萬</td><td class="n">${m.unit ? f2(m.unit) + " 萬/坪" : ""}</td><td>${esc(m.note || "")}</td><td><button class="warn" data-act="mk-del" data-i="${i}">刪除</button></td></tr>`).join("")}</tbody></table>
+      <div class="g3" style="margin-top:8px"><div><label>名稱／地址</label><input id="mkName"></div><div><label>總價（萬）</label><input id="mkTotal" type="number"></div><div><label>單價（萬／坪）</label><input id="mkUnit" type="number" step="0.01"></div></div>
+      <div style="margin-top:8px"><label>備註（例：開價、含車位、有增建）</label><input id="mkNote"></div>
+      <button style="margin-top:8px" data-act="mk-add">加入</button>
+      <p class="note">591 等民間網站不自動抓取，開價請在這裡手動輸入。</p></div>`;
+}
+async function loadMarket() {
+  const C = A.C, code = COUNTY_CODE[C.site.county], box = $("mktBody"); if (!code || !box) return;
+  if (!(code in A.mk)) {
+    try { const r = await fetch(`data/plvr/${code}.json`, { cache: "no-cache" }); A.mk[code] = r.ok ? await r.json() : null; } catch { A.mk[code] = null; }
+  }
+  const data = A.mk[code];
+  if (!$("mktBody")) return;
+  if (!data) { $("mktBody").innerHTML = `<p class="msg mid">系統還沒有 ${esc(C.site.county)} 的實價登錄資料。部署後由排程自動下載（每月 3 次）；也可以在 GitHub 的 Actions 手動執行「更新實價登錄」。</p>`; return; }
+  const m = pickMarket(data, { town: C.site.town, road: C.site.road }, S.market);
+  if (C.market.picks == null || C.market.picksFor !== m.list.map(r => r.id).join()) { C.market.picks = m.list.slice(0, S.market.report).map(r => r.id); C.market.picksFor = m.list.map(r => r.id).join(); }
+  const title = C.market.title || m.title, sub = C.market.subtitle || m.subtitle;
+  const mx = Math.max(1, ...m.list.map(r => r.unit));
+  $("mktBody").innerHTML = `
+    <div class="g2" style="margin-top:8px"><div><label>標題（系統產生，可修改）</label><input data-f="market.title" value="${esc(title)}"></div><div><label>副標</label><input data-f="market.subtitle" value="${esc(sub)}"></div></div>
+    <button style="margin-top:6px" data-act="mk-regen">重新產生標題</button>
+    <div class="kpis" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-top:14px">
+      <div class="kpi"><b>${m.count} 筆</b><span>${esc(C.site.town)}近 ${S.market.months} 個月透天（同路段 ${m.sameRoad} 筆）</span></div>
+      <div class="kpi"><b>${f2(m.stats.unitMedian)}</b><span>建坪單價中位（萬／坪）</span></div>
+      <div class="kpi"><b>${m.stats.newCount ? f2(m.stats.newUnitMedian) : "—"}</b><span>屋齡 ${S.market.newAge} 年內單價中位（${m.stats.newCount} 筆）</span></div></div>
+    <div class="scroll"><table><thead><tr><th>報告</th><th>成交</th><th>地址</th><th class="n">總價</th><th class="n">建坪單價</th><th class="n">建坪</th><th class="n">地坪</th><th class="n">屋齡</th><th></th></tr></thead><tbody>
+    ${m.list.map(r => `<tr class="${r.age != null && r.age <= S.market.newAge ? "new" : ""}"><td><input type="checkbox" data-act="mk-pick" data-id="${esc(r.id)}" ${C.market.picks.includes(r.id) ? "checked" : ""} aria-label="放進報告"></td><td>${rocText(r.date)}</td><td>${esc(r.addr)}${r.note ? `<div class="note">${esc(r.note)}</div>` : ""}</td><td class="n">${f0(r.total)} 萬</td><td class="n">${f2(r.unit)}</td><td class="n">${f2(r.bldg)}</td><td class="n">${f2(r.land)}</td><td class="n">${r.age != null ? r.age + " 年" : "—"}</td><td><div class="bar"><i style="width:${(r.unit / mx * 100).toFixed(1)}%"></i></div></td></tr>`).join("") || `<tr><td colspan="9" class="note">查無資料</td></tr>`}
+    </tbody></table></div>
+    ${m.stats.newCount ? `<button style="margin-top:8px" data-act="mk-price" data-lo="${m.stats.newUnitMin}" data-hi="${m.stats.newUnitMax}">用新屋單價帶入售價（${f2(m.stats.newUnitMin)}～${f2(m.stats.newUnitMax)} 萬／坪）</button>` : ""}
+    <p class="note">資料：內政部不動產交易實價查詢服務網開放資料，系統整理日期 ${esc(data.updated || "")}。已排除親友、員工等特殊關係交易。門牌為去識別化區段，以路名比對接近程度。</p>`;
+}
+
+// ---------- 航照 ----------
+function tabAer() {
+  const g = A.C.geo;
+  return `<div class="card"><h3>周邊航照（半徑 500 m）</h3>
+    <div class="seg">${Object.entries(LAYERS).map(([k, l]) => `<button aria-pressed="${A.aer.layer === k}" data-act="aer-layer" data-v="${k}">${l.name}</button>`).join("")}<button data-act="aer-z" data-v="-1">縮小</button><button data-act="aer-z" data-v="1">放大</button></div>
+    <div id="aerBox" style="margin-top:10px">${g ? "" : `<p class="msg mid">還不知道基地位置。請到「基地」頁按「自動查詢」，或在下面輸入座標。</p>`}</div>
+    <div class="g2" style="margin-top:8px"><div><label>座標（緯度, 經度），可從國土測繪圖資服務雲複製</label><input id="llIn" placeholder="24.0287, 120.5711" value="${g ? `${g.lat.toFixed(6)}, ${g.lon.toFixed(6)}` : ""}"></div><div style="align-self:end"><button data-act="aer-set">定位</button></div></div></div>`;
+}
+function paintAerial() {
+  const g = A.C.geo, el = $("aerBox"); if (!g || !el) return;
+  drawAerial(el, { lon: g.lon, lat: g.lat, rings: g.rings || [], layer: A.aer.layer, z: A.aer.z });
+}
+
+// ---------- 法規通知 ----------
+async function loadLaws() {
+  if (A.laws) return A.laws;
+  try { const r = await fetch("data/laws/status.json", { cache: "no-cache" }); A.laws = r.ok ? await r.json() : { items: [] }; } catch { A.laws = { items: [] }; }
+  return A.laws;
+}
+function lawUnread() {
+  if (!A.laws) return 0;
+  const rd = store.lawsRead();
+  return (A.laws.items || []).filter(x => x.changed && rd[x.name] !== x.modified).length;
+}
+function renderLaws() {
+  const L = A.laws || { items: [] }, rd = store.lawsRead();
+  $("app").innerHTML = `<div class="card"><h3>法規異動通知<span class="tag">最近檢查 ${esc(L.checked || "尚未執行")}</span></h3>
+    <p class="note">系統每週比對全國法規資料庫的「最新異動日期」。發現異動只通知，不會自動改設定；請把異動的法規告訴 Claude，整理「修改前 → 修改後」對照後再更新設定頁。</p>
+    <div class="scroll"><table><thead><tr><th>法規</th><th>系統依據版本</th><th>最新異動日期</th><th>狀態</th></tr></thead><tbody>
+    ${(L.items || []).map(x => `<tr><td>${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.name)}</a>` : esc(x.name)}</td><td>${esc(x.baseline || "—")}</td><td>${esc(x.modified || "—")}</td><td>${x.missing ? `<span class="tbd">查無</span>` : x.changed ? (rd[x.name] === x.modified ? `<span class="tbd">已讀，待更新</span>` : `<span class="ng">有異動</span>`) : `<span class="ok">無異動</span>`}</td></tr>`).join("") || `<tr><td colspan="4" class="note">還沒有檢查紀錄（部署後每週一自動執行）。</td></tr>`}
+    </tbody></table></div>
+    <button style="margin-top:10px" data-act="laws-read">全部標為已讀</button>
+    <h3 style="margin-top:18px">縣市法規（需人工定期查看）</h3>
+    <ul>${(L.manual || []).map(m => `<li>${m.url ? `<a href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.name)}</a>` : esc(m.name)}</li>`).join("")}</ul></div>`;
+}
+
+// ---------- 設定 ----------
+function renderSettings() {
+  const s = S;
+  $("app").innerHTML = `<div class="card"><h3>一般</h3><div class="g2">
+    <div><label>公司名稱（報告封面）</label><input data-s="company" value="${esc(s.company)}"></div>
+    <div><label>面積主要單位</label><select data-s="units.primary"><option value="ping" ${s.units.primary === "ping" ? "selected" : ""}>坪（附 m²）</option><option value="m2" ${s.units.primary === "m2" ? "selected" : ""}>m²（附坪）</option></select></div>
+    <div><label>代理網址（選用，政府網站擋跨網域時使用）</label><input data-s="proxyUrl" value="${esc(s.proxyUrl)}" placeholder="https://xxx.workers.dev"></div>
+    <div><label>預設值查核日期</label><input data-s="checkedAt" value="${esc(s.checkedAt)}"></div></div></div>
+  <div class="card"><h3>分戶與車位預設</h3><div class="g3">
+    <div><label>車位寬 m</label><input type="number" step="0.1" data-s="stall.w" value="${s.stall.w}"></div><div><label>車位長 m</label><input type="number" step="0.1" data-s="stall.l" value="${s.stall.l}"></div>
+    <div><label>每戶建築面積 m²</label><input type="number" data-s="unit.foot" value="${s.unit.foot}"></div><div><label>面寬下限 m</label><input type="number" step="0.1" data-s="unit.wMin" value="${s.unit.wMin}"></div><div><label>面寬上限 m</label><input type="number" step="0.1" data-s="unit.wMax" value="${s.unit.wMax}"></div><div><label>後側距地界 m</label><input type="number" step="0.1" data-s="unit.rear" value="${s.unit.rear}"></div></div>
+    <p class="note">車位尺寸：${esc(s.stall.src)}</p></div>
+  <div class="card"><h3>法規預設值</h3><div class="g3">
+    <div><label>停車：都市計畫內免設 m²</label><input type="number" data-s="parking.urban.exempt" value="${s.parking.urban.exempt}"></div><div><label>都市計畫內每幾 m² 一輛</label><input type="number" data-s="parking.urban.per" value="${s.parking.urban.per}"></div>
+    <div><label>停車計算方式 ⚠</label><select data-s="parking.basis"><option value="building" ${s.parking.basis === "building" ? "selected" : ""}>整棟合計</option><option value="unit" ${s.parking.basis === "unit" ? "selected" : ""}>每戶分別</option></select></div>
+    <div><label>都市計畫外免設 m²</label><input type="number" data-s="parking.nonurban.exempt" value="${s.parking.nonurban.exempt}"></div><div><label>都市計畫外每幾 m² 一輛 ⚠</label><input type="number" data-s="parking.nonurban.per" value="${s.parking.nonurban.per}"></div>
+    <div><label>室內停車不計容積 ⚠</label><select data-s="indoorParkingExemptFar"><option value="true" ${s.indoorParkingExemptFar ? "selected" : ""}>是</option><option value="false" ${!s.indoorParkingExemptFar ? "selected" : ""}>否</option></select></div>
+    <div><label>私設通路：總樓地板達幾 m² 需 6 m</label><input type="number" data-s="privateRoad.bigFloor" value="${s.privateRoad.bigFloor}"></div><div><label>陽臺免計比例</label><input type="number" step="0.005" data-s="balcony.ratio" value="${s.balcony.ratio}"></div><div><label>容積獎勵上限（比例）</label><input type="number" step="0.05" data-s="bonusCap.urban" value="${s.bonusCap.urban}"></div></div>
+    <p class="note">${esc(s.parking.urban.src)}；${esc(s.privateRoad.src)}；${esc(s.balcony.src)}；${esc(s.bonusCap.src)}</p></div>
+  <div class="card"><h3>縣市規定與都市計畫區範本（進階）</h3>
+    <p class="note">現有巷道退讓、騎樓、各都市計畫區建蔽率／容積率。格式為 JSON；整理好的土管要點請交給 Claude 轉成這裡的格式。</p>
+    <label>縣市規定</label><textarea id="jsCounties" rows="8" style="font-family:monospace;font-size:13px">${esc(JSON.stringify(s.counties, null, 1))}</textarea>
+    <label style="margin-top:8px">都市計畫區範本</label><textarea id="jsPlans" rows="8" style="font-family:monospace;font-size:13px">${esc(JSON.stringify(s.planAreas, null, 1))}</textarea>
+    <div class="seg" style="margin-top:8px"><button class="pri" data-act="set-json">儲存進階設定</button><button class="warn" data-act="set-reset">全部恢復預設值</button></div></div>
+  <div class="card"><h3>資料備份</h3><div class="seg"><button data-act="export">匯出全部（案件＋設定）</button></div></div>`;
+}
+
+// ---------- 事件 ----------
+function setPath(obj, path, v) { const ks = path.split("."); let o = obj; ks.slice(0, -1).forEach(k => o = o[k]); o[ks[ks.length - 1]] = v; }
+function getPath(obj, path) { return path.split(".").reduce((o, k) => o && o[k], obj); }
+const num = v => v === "" ? "" : isNaN(+v) ? v : +v;
+
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-act]"); if (!b || b.tagName === "INPUT") return;
+  const act = b.dataset.act, C = A.C;
+  switch (act) {
+    case "go-list": A.view = "list"; A.C = null; location.hash = ""; render(); return;
+    case "go-settings": A.view = "settings"; render(); return;
+    case "go-laws": A.view = "laws"; await loadLaws(); render(); return;
+    case "new-blank": openCase(newCase(S)); return;
+    case "open": { const c = store.get(b.dataset.id); if (c) { A.tab = "site"; A.mode = "select"; A.cur = null; A.sel = null; A.lookupMsg = null; openCase(c); } return; }
+    case "dup": { const c = store.get(b.dataset.id); if (c) { const d = JSON.parse(JSON.stringify(c)); d.id = newCase(S).id; d.name += "（複製）"; store.save(d); renderList(); } return; }
+    case "del": if (confirmDel(b)) { store.remove(b.dataset.id); renderList(); } return;
+    case "export": { const blob = new Blob([JSON.stringify(store.exportAll(), null, 1)], { type: "application/json" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `建築評估備份-${new Date().toISOString().slice(0, 10)}.json`; a.click(); return; }
+    case "tab": A.tab = b.dataset.tab; if (A.mode !== "trace") { A.mode = "select"; A.cur = null; } renderCase(); return;
+    case "zoom-in": zoom(1 / 1.3); return;
+    case "zoom-out": zoom(1.3); return;
+    case "zoom-fit": A.vb = null; drawPlan(); return;
+    case "set": { setPath(C, b.dataset.f, num(b.dataset.v)); if (b.dataset.f === "layout.plan") { A.mode = b.dataset.v === "D" ? "path" : "select"; A.cur = b.dataset.v === "D" && !(C.layout.paths || []).length ? [] : null; } changed(true); return; }
+    case "trace": A.mode = "trace"; A.cur = []; A.vb = C.cad ? [0, 0, C.cad.W, C.cad.H] : A.vb; renderCase(); return;
+    case "trace-undo": if (A.cur) A.cur.pop(); renderCase(); return;
+    case "trace-cancel": A.mode = "select"; A.cur = null; A.vb = null; renderCase(); return;
+    case "trace-done": {
+      const poly = A.cur.slice(); A.mode = "select"; A.cur = null;
+      const cad = C.cad || { segs: [], labels: [] };
+      const inLab = cad.labels.find(l => G.inside([l.x, l.y], poly));
+      C.parcels.push({ no: inLab ? inLab.t : `宗地${C.parcels.length + 1}`, poly, role: "base", regArea: "", edgeLabels: edgeNeighbors(poly, cad, C.parcels.map(p => p.no)).map(x => x.label) });
+      A.vb = null; A.img = null; changed(true); return;
+    }
+    case "parcel-del": C.parcels.splice(+b.dataset.i, 1); changed(true); return;
+    case "lookup": await doLookup(); return;
+    case "bl-mode": C.bl.mode = b.dataset.v; A.mode = b.dataset.v === "draw" ? "bl" : "select"; A.cur = b.dataset.v === "draw" ? [] : null; changed(true); return;
+    case "mode": A.mode = b.dataset.v; A.cur = []; renderCase(); return;
+    case "edge-road": {
+      const e = A.R.bedges.find(x => x.key === A.sel); if (!e) return;
+      let rd = C.roads.find(r => r.label === e.label);
+      const same = A.R.bedges.filter(x => x.label === e.label && x.label !== "?").map(x => x.key);
+      if (!rd) { rd = { label: e.label, type: C.site.zoneType === "nonurban" ? "nonurban" : "plan", width: 6, setback: 0, exits: 1, edgeKeys: [] }; C.roads.push(rd); }
+      rd.edgeKeys = [...new Set([...rd.edgeKeys, ...(same.length ? same : [e.key])])];
+      C.roads.forEach(r => { if (r !== rd) r.edgeKeys = r.edgeKeys.filter(k => !rd.edgeKeys.includes(k)); });
+      C.roads = C.roads.filter(r => r.edgeKeys.length);
+      changed(true); return;
+    }
+    case "edge-unroad": C.roads.forEach(r => r.edgeKeys = r.edgeKeys.filter(k => k !== A.sel)); C.roads = C.roads.filter(r => r.edgeKeys.length); changed(true); return;
+    case "road-set": C.roads[+b.dataset.k][b.dataset.f] = b.dataset.v; changed(true); return;
+    case "road-del": C.roads.splice(+b.dataset.k, 1); changed(true); return;
+    case "bl-undo": if (A.cur && A.cur.length) A.cur.pop(); else C.bl.lines.pop(); changed(true); return;
+    case "bl-clear": C.bl.lines = []; A.cur = A.mode === "bl" ? [] : null; changed(true); return;
+    case "line-type": { const l = C.bl.lines[+b.dataset.i]; l.type = l.type === "road" ? "setback" : "road"; changed(true); return; }
+    case "line-flip": { const l = C.bl.lines[+b.dataset.i]; l.flip = !l.flip; changed(true); return; }
+    case "line-del": C.bl.lines.splice(+b.dataset.i, 1); changed(true); return;
+    case "path-new": if (A.cur && A.cur.length >= 2 && A.mode === "path") C.layout.paths.push(A.cur); A.mode = "path"; A.cur = []; changed(true); return;
+    case "path-done": if (A.cur && A.cur.length >= 2) C.layout.paths.push(A.cur); A.mode = "select"; A.cur = null; changed(true); return;
+    case "path-undo": if (A.cur && A.cur.length) A.cur.pop(); else if (A.cur) { A.cur = null; A.mode = "select"; } else C.layout.paths.pop(); changed(true); return;
+    case "path-clear": C.layout.paths = []; A.cur = A.mode === "path" ? [] : null; changed(true); return;
+    case "path-del": C.layout.paths.splice(+b.dataset.i, 1); changed(true); return;
+    case "opts": await runOptions(); return;
+    case "opt-apply": { const o = A.opts[+b.dataset.i]; Object.assign(C.layout, { park: o.park, w: o.w, floors: o.floors, unitMode: "width", plan: o.plan === "A" || o.plan === "B" ? o.plan : C.layout.plan }); changed(true); toast("已套用方案"); return; }
+    case "fin-add": C.finance.items.push({ id: "i" + Date.now().toString(36), name: "新項目", method: "fixed", amount: 0 }); changed(true); return;
+    case "fin-add-pocket": C.finance.items.push(b.dataset.v === "buy" ? { id: "acc" + Date.now().toString(36), name: "通路土地取得費", method: "fixed", amount: 0 } : { id: "rent" + Date.now().toString(36), name: "通路租金（年租 × 年數）", method: "fixed", amount: 0 }); changed(true); return;
+    case "fin-del": C.finance.items.splice(+b.dataset.i, 1); changed(true); return;
+    case "mk-regen": C.market.title = ""; C.market.subtitle = ""; changed(true); return;
+    case "mk-price": { C.finance.price = { mode: "ping", lo: +(+b.dataset.lo).toFixed(2), hi: +(+b.dataset.hi).toFixed(2) }; A.tab = "fin"; changed(true); toast("已把新屋單價帶入售價（每坪單價）"); return; }
+    case "mk-add": { const name = $("mkName").value.trim(), total = +$("mkTotal").value; if (!name || !total) { toast("請填名稱與總價"); return; } C.market.manual.push({ name, total, unit: +$("mkUnit").value || 0, note: $("mkNote").value }); changed(true); return; }
+    case "mk-del": C.market.manual.splice(+b.dataset.i, 1); changed(true); return;
+    case "aer-layer": A.aer.layer = b.dataset.v; renderCase(); return;
+    case "aer-z": A.aer.z = Math.max(14, Math.min(19, A.aer.z + +b.dataset.v)); renderCase(); return;
+    case "aer-set": { const m = $("llIn").value.match(/(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)/); if (!m) { toast("格式：緯度, 經度"); return; } let lat = +m[1], lon = +m[2]; if (lat > 90) [lat, lon] = [lon, lat]; C.geo = { ...(C.geo || {}), lat, lon }; changed(true); return; }
+    case "laws-read": { const rd = store.lawsRead(); (A.laws.items || []).forEach(x => { if (x.changed) rd[x.name] = x.modified; }); store.markLawsRead(rd); render(); return; }
+    case "set-json": try { S.counties = JSON.parse($("jsCounties").value); S.planAreas = JSON.parse($("jsPlans").value); store.saveSettings(S); toast("已儲存"); } catch (err) { toast("格式錯誤：" + err.message); } return;
+    case "set-reset": if (confirmDel(b)) { store.resetSettings(); S = store.settings(); renderSettings(); toast("已恢復預設值"); } return;
+  }
+});
+function confirmDel(b) {
+  if (b.dataset.armed) return true;
+  b.dataset.armed = "1"; const t = b.textContent; b.textContent = "再按一次確認"; setTimeout(() => { delete b.dataset.armed; b.textContent = t; }, 2500); return false;
+}
+document.addEventListener("change", e => {
+  const t = e.target;
+  if (t.id === "caseName" && A.C) { A.C.name = t.value; changed(); return; }
+  if (t.id === "pdfIn" && t.files[0]) { loadPdfInto(A.C, t.files[0]).then(() => changed(true)); return; }
+  if (t.dataset.act === "mk-pick") { const id = t.dataset.id, p = A.C.market.picks; if (t.checked) p.push(id); else p.splice(p.indexOf(id), 1); changed(); return; }
+  if (t.dataset.s) { let v = t.value; v = v === "true" ? true : v === "false" ? false : num(v); setPath(S, t.dataset.s, v); store.saveSettings(S); toast("已儲存設定"); return; }
+  const f = t.dataset.f; if (!f || !A.C) return;
+  applyField(t, f); changed(true);
+});
+document.addEventListener("input", e => {
+  const t = e.target; if (t.type !== "range" || !t.dataset.f || !A.C) return;
+  applyField(t, t.dataset.f); changed(false);
+});
+function applyField(t, f) {
+  const C = A.C, v = t.type === "checkbox" ? t.checked : num(t.value), i = +t.dataset.i, k = +t.dataset.k;
+  if (f.startsWith("parcel.")) C.parcels[i][f.slice(7)] = v;
+  else if (f.startsWith("road.")) C.roads[k][f.slice(5)] = f === "road.exits" ? +v : v;
+  else if (f.startsWith("fin.")) { const it = C.finance.items[i]; it[f.slice(4)] = v; if (f === "fin.method" && v === "pct" && !it.of) it.of = (C.finance.items.find(x => x.method !== "pct") || {}).id; }
+  else if (f === "edge.label") {
+    const e = A.R.bedges.find(x => x.key === A.sel); if (!e) return;
+    const p = C.parcels.find(q => q.no === e.pno); if (p) { p.edgeLabels = p.edgeLabels || []; p.edgeLabels[e.i] = String(v); }
+  }
+  else if (f === "layout.pw") C.layout.pw = +v || 0;
+  else setPath(C, f, v);
+  if (f.startsWith("site.") && ["site.county", "site.town", "site.section", "site.landnos"].includes(f)) C.site.lookup = null;
+  if (f === "site.planArea" || f === "site.zone") {
+    const pa = S.planAreas.find(p => p.county === C.site.county && p.name === C.site.planArea);
+    const z = pa && pa.zones[C.site.zone] || (C.site.zoneType === "nonurban" ? S.zoneDefaults.nonurban : S.zoneDefaults.urban)[C.site.zone];
+    if (z) { C.site.bc = z[0]; C.site.far = z[1]; }
+  }
+}
+
+// ---------- 自動查詢 ----------
+async function doLookup() {
+  const C = A.C, s = C.site, no = String(s.landnos || "").split(/[,、\s]+/).filter(Boolean)[0];
+  if (!s.county || !s.section || !no) { A.lookupMsg = { lv: "bad", html: "請先填縣市、地段、地號。" }; renderCase(); return; }
+  A.lookupMsg = { lv: "mid", html: "查詢中…" }; renderCase();
+  const r = await findParcel({ county: s.county, town: s.town, section: s.section, landno: no }, S.proxyUrl);
+  if (!r.ok) { A.lookupMsg = { lv: "bad", html: `地號查詢：${esc(r.why)}。請手動輸入分區與強度。` }; renderCase(); return; }
+  const [lon, lat] = r.center;
+  C.geo = { lon, lat, rings: r.rings, src: r.source };
+  if (r.regArea) { const p = C.parcels.find(q => q.no === no); if (p && !p.regArea) p.regArea = r.regArea; }
+  let html = `地號定位成功（${lat.toFixed(5)}, ${lon.toFixed(5)}）${r.regArea ? `，登記面積 ${f2(r.regArea)} m²` : ""}。`;
+  const z = await findZone(s.county, lon, lat, S.proxyUrl);
+  if (z.ok && z.urban) {
+    s.zoneType = "urban"; if (z.zone) s.zone = String(z.zone); if (z.plan) s.planArea = String(z.plan);
+    if (z.bc) s.bc = parseFloat(z.bc); if (z.far) s.far = parseFloat(z.far);
+    if (!z.bc || !z.far) { const pa = S.planAreas.find(p => p.county === s.county && p.name === s.planArea); const d = pa && pa.zones[s.zone] || S.zoneDefaults.urban[s.zone]; if (d) { if (!z.bc) s.bc = d[0]; if (!z.far) s.far = d[1]; } }
+    html += `<br>使用分區：<b>${esc(z.zone)}</b>${z.plan ? `（${esc(z.plan)}）` : ""}${z.bc ? `，建蔽 ${esc(z.bc)}` : ""}${z.far ? `，容積 ${esc(z.far)}` : ""}。<details><summary>原始資料</summary><pre style="white-space:pre-wrap;font-size:12px">${esc(JSON.stringify(z.attrs, null, 1))}</pre></details>`;
+  } else if (z.ok) { s.zoneType = "nonurban"; html += `<br>${esc(z.why)}，請手動選擇使用分區與使用地類別。`; }
+  else html += `<br>分區查詢：${esc(z.why)}`;
+  s.lookup = { at: new Date().toISOString(), src: r.source }; s.confirmed = false;
+  A.lookupMsg = { lv: "mid", html: html + `<br>以上為自動查得，請確認後勾選「我已確認」。正式依據為土地使用分區證明。` };
+  changed(true);
+}
+
+// ---------- 方案比較 ----------
+async function runOptions() {
+  const C = A.C, combos = optionCombos(C, S), rows = [];
+  A.optsBusy = true; renderPanel();
+  for (let i = 0; i < combos.length; i++) {
+    rows.push(optionRow(C, S, combos[i]));
+    if (i % 3 === 2) { const b = document.querySelector('[data-act="opts"]'); if (b) b.textContent = `計算中…（${i + 1}／${combos.length}）`; await new Promise(r => setTimeout(r, 0)); }
+  }
+  A.opts = rankOptions(rows); A.optsBusy = false;
+  recompute(); renderPanel();
+}
+
+// ---------- 主畫面切換 ----------
+function render() {
+  renderTop();
+  if (A.view === "case" && A.C) renderCase();
+  else if (A.view === "settings") renderSettings();
+  else if (A.view === "laws") renderLaws();
+  else renderList();
+}
+window.addEventListener("resize", () => { if (A.view === "case") drawPlan(); });
+window.addEventListener("hashchange", () => { if (!location.hash && A.view === "case") { A.view = "list"; A.C = null; render(); } });
+loadLaws().then(() => renderTop());
+render();

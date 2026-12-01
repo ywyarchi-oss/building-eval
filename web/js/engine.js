@@ -1,0 +1,457 @@
+// 計算核心：基地 → 建築線與退縮 → 分戶與車位 → 法規檢討 → 財務
+// 純計算，不碰畫面；網頁與自動測試共用
+import * as G from "./geom.js";
+import { laneWidthRequired, privateRoadWidth } from "./settings.js";
+
+export const PARK = {
+  two: { label: "戶外 2 車", cars: 2, kind: "out" },
+  in2: { label: "一樓室內 2 車", cars: 2, kind: "in" },
+  par: { label: "戶外 1 車（平行）", cars: 1, kind: "par" },
+  one: { label: "戶外 1 車（垂直）", cars: 1, kind: "out" },
+  in1: { label: "一樓室內 1 車", cars: 1, kind: "in" }
+};
+export const PLAN = { auto: "自動（戶數多者）", A: "沿建築線排列", B: "內通路兩側排列", D: "手畫通路" };
+export const ROLE = { base: "主基地", merge: "購買整筆併入", "access-buy": "購買作私設通路", "access-rent": "承租作通路", ignore: "不使用" };
+
+// 車位模式的幾何需求
+function parkGeom(k, st) {
+  const L = st.l, W = st.w;
+  switch (k) {
+    case "two": return { p: L, minW: 2 * W, cars: 2 };
+    case "one": return { p: L, minW: W, cars: 1 };
+    case "par": return { p: W, minW: L, cars: 1, parallel: true };
+    case "in2": return { p: 0, minW: 2 * W, cars: 2, indoor: true };
+    case "in1": return { p: 0, minW: W, cars: 1, indoor: true };
+  }
+}
+
+// ---------- 主程式 ----------
+export function compute(C, S, over = {}) {
+  const lay = { ...C.layout, ...over };
+  const stall = S.stall;
+  const parcels = C.parcels || [];
+  const roleIs = (...r) => parcels.filter(p => r.includes(p.role));
+  const build = roleIs("base", "merge"), access = roleIs("access-buy", "access-rent");
+  const own = roleIs("base", "merge", "access-buy"), all = roleIs("base", "merge", "access-buy", "access-rent");
+  const R = { ok: false, msgs: [], checks: [], zones: [], bls: [], units: [], roads: [] };
+  if (!build.length) { R.msgs.push({ lv: "bad", t: "還沒有指定主基地。請先在「基地」頁上傳謄本或描繪基地。" }); return R; }
+
+  const buildR = G.makeRegion(build.map(p => p.poly));
+  const allR = G.makeRegion(all.map(p => p.poly));
+  const ownArea = own.reduce((s, p) => s + G.area(p.poly), 0);
+  const regArea = own.reduce((s, p) => s + (+p.regArea || G.area(p.poly)), 0);
+  R.ownArea = ownArea; R.regArea = regArea;
+
+  // 外圍地界邊（含通路地），附相鄰地號
+  const bedges = [];
+  all.forEach(p => p.poly.forEach((a, i) => {
+    const b = p.poly[(i + 1) % p.poly.length], L = G.dist(a, b); if (L < 0.05) return;
+    const mid = G.lerp(a, b, .5), u = G.mul(G.sub(b, a), 1 / L);
+    let n = [-u[1], u[0]];
+    if (!G.inside(G.add(mid, G.mul(n, .1)), p.poly)) n = G.mul(n, -1);          // n 指向該宗地內
+    const out = G.add(mid, G.mul(n, -.08));
+    if (all.some(q => q !== p && G.inside(out, q.poly))) return;               // 與基地其他宗地共用的邊
+    const lab = (p.edgeLabels && p.edgeLabels[i]) || "?";
+    bedges.push({ key: `${p.no}:${i}`, pno: p.no, i, a, b, len: L, n, label: lab, onBuild: ["base", "merge"].includes(p.role), role: p.role });
+  }));
+  R.bedges = bedges;
+
+  // ---------- 建築線 ----------
+  const zones = [];      // {type:'road'|'setback'|'access'|'path', poly(凸), label}
+  const bls = [];
+  const urban = C.site.zoneType !== "nonurban";
+  if (C.bl.mode === "draw") {
+    (C.bl.lines || []).forEach((l, k) => {
+      const f = frameFromLine(l, all.map(p => p.poly));
+      if (!f) return;
+      let fr = 0; for (let j = 0; j < 200; j++) if (allR.inside(f.at(f.len * (j + .5) / 200, .02))) fr += f.len / 200;
+      const z = l.type === "road" ? "road" : "setback";
+      zones.push({ type: z, poly: [f.at(0, 0), f.at(f.len, 0), f.at(f.len, -300), f.at(0, -300)], label: `建築線 ${k + 1}` });
+      bls.push({ key: `L${k}`, f, sb: 0, t0: 0, frontage: fr, onBuild: true, drawn: true, idx: k, label: `建築線 ${k + 1}` });
+    });
+  } else {
+    (C.roads || []).forEach((rd, k) => {
+      const es = bedges.filter(e => rd.edgeKeys && rd.edgeKeys.length ? rd.edgeKeys.includes(e.key) : e.label === rd.label);
+      const sbInfo = roadSetback(rd, C, S, urban);
+      R.roads.push({ ...rd, ...sbInfo, frontage: es.reduce((s, e) => s + e.len, 0), edges: es.map(e => e.key) });
+      es.forEach(e => {
+        const f = G.lineFrame(e.a, e.b, e.n);
+        const sb = sbInfo.sb, back = +rd.setback || 0;
+        if (sb > 0) zones.push({ type: "road", poly: [f.at(0, -300), f.at(f.len, -300), f.at(f.len, sb), f.at(0, sb)], label: "道路退讓" });
+        if (back > 0) zones.push({ type: "setback", poly: [f.at(0, sb), f.at(f.len, sb), f.at(f.len, sb + back), f.at(0, sb + back)], label: "退縮建築" });
+        bls.push({ key: e.key, f, sb, t0: sb + back, frontage: e.len, onBuild: e.onBuild, road: k, label: rd.label, width: +rd.width || 0 });
+      });
+    });
+  }
+  R.bls = bls;
+  R.contact = bls.reduce((s, b) => s + b.frontage, 0);
+
+  // 主要臨路線：使用者指定，否則取主基地上最長者
+  let main = null, pocket = null;
+  const cand = bls.filter(b => b.onBuild);
+  if (cand.length) {
+    main = cand.find(b => b.key === lay.main) || cand.reduce((a, b) => (b.frontage > a.frontage ? b : a));
+  } else if (bls.length && access.length) {
+    // 袋地：主基地不臨路，經通路地連接
+    pocket = pocketAccess(build, access, bls, stall);
+    if (pocket) main = pocket.main;
+  }
+  R.main = main; R.pocket = pocket;
+  if (!bls.length) R.msgs.push({ lv: "bad", t: C.bl.mode === "draw" ? "請在圖上畫出建築線。" : "還沒指定臨路的邊。請在圖上點選臨路的地界，或改用「手畫建築線」。" });
+  else if (!main) R.msgs.push({ lv: "bad", t: "主基地沒有臨路，也沒有指定通路地。請把相鄰地號設為「購買作私設通路」或「承租作通路」，或手畫建築線。" });
+
+  // ---------- 分戶 ----------
+  const ctx = { buildR, allR, zones, bls, stall, rear: +lay.rear || 0 };
+  const run = (k, W, w) => {
+    const g = parkGeom(k, stall); const ww = w ?? +lay.w;
+    if (!g || ww < g.minW - 1e-9) return null;
+    if (g.indoor && +lay.foot / ww < stall.l) return null;
+    const o = { ...lay, w: ww };
+    if (pocket) return { plan: "A", ...layA(ctx, pocket.frame(W), o, g, pocket.t0(W)) };
+    const plan = lay.plan;
+    if (plan === "D") return { plan: "D", ...layD(ctx, o, g, W, lay.paths || []) };
+    const A = plan === "B" ? null : layA(ctx, main.f, o, g, main.t0);
+    const B = plan === "A" ? null : layB(ctx, main, o, g, W);
+    if (plan === "A") return { plan: "A", ...A, nA: A.units.length };
+    if (plan === "B") return { plan: "B", ...B, nB: B.units.length };
+    return B.units.length > A.units.length ? { plan: "B", ...B, nA: A.units.length, nB: B.units.length } : { plan: "A", ...A, nA: A.units.length, nB: B.units.length };
+  };
+  const pickMode = (W, w) => {
+    if (lay.park !== "auto") { const r = run(lay.park, W, w); return r ? { mode: lay.park, ...r } : { mode: lay.park, units: [], bad: true, plan: lay.plan }; }
+    let best = null;
+    for (const k of S.parkingAutoOrder) { const r = run(k, W, w); if (r && r.units.length >= 2) return { mode: k, ...r }; if (r && (!best || r.units.length > best.units.length)) best = { mode: k, ...r }; }
+    return best || { mode: "two", units: [], plan: lay.plan };
+  };
+  let W = +lay.pw > 0 ? +lay.pw : S.privateRoad.bigWidth, L = 0, Wreq = 0, res = { units: [], plan: lay.plan, mode: "two" };
+  const floorsOf = n => n * (+lay.foot) * (+lay.floors);
+  if (main) {
+    for (let it = 0; it < 4; it++) {
+      if (lay.unitMode === "count" && +lay.count > 0) res = byCount(pickMode, W, +lay.count, S);
+      else res = pickMode(W);
+      L = accessLength(res, main, pocket, lay, W);
+      Wreq = L > 0 ? privateRoadWidth(S, L, floorsOf(res.units.length)) : 0;
+      if (+lay.pw > 0 || !L || Wreq === W) break;
+      W = Wreq;
+    }
+  }
+  R.W = (res.plan === "B" || res.plan === "D" || pocket) ? W : 0;
+  R.Wreq = Wreq; R.L = L; R.res = res; R.units = res.units || [];
+  if (res.paths) R.pathInfo = res.pathInfo;
+  // 通路區域
+  if (pocket) zones.push(...pocket.zones(W));
+  if (res.road) zones.push({ type: "path", poly: res.road.poly, label: "私設通路" });
+  if (res.polys) res.polys.forEach(q => zones.push({ type: "path", poly: q, label: "私設通路" }));
+  R.zones = zones;
+
+  // ---------- 面積 ----------
+  const ownPolys = own.map(p => p.poly);
+  const roadQ = zones.filter(z => z.type === "road").map(z => z.poly);
+  const backQ = zones.filter(z => z.type === "setback").map(z => z.poly);
+  const pathQ = zones.filter(z => z.type === "path" || z.type === "access").map(z => z.poly);
+  const key = JSON.stringify([roadQ, backQ, pathQ, ownPolys.length]);
+  if (!compute._cache || compute._cache.key !== key) {
+    const inAny = Q => p => Q.some(q => G.inside(p, q));
+    compute._cache = {
+      key,
+      road: roadQ.length ? G.gridArea(ownPolys, inAny(roadQ)) : 0,
+      back: backQ.length ? G.gridArea(ownPolys, p => !roadQ.some(q => G.inside(p, q)) && inAny(backQ)(p)) : 0,
+      path: pathQ.length ? G.gridArea(ownPolys, p => !roadQ.some(q => G.inside(p, q)) && inAny(pathQ)(p)) : 0
+    };
+  }
+  const zA = compute._cache;
+  R.roadZoneArea = zA.road; R.setbackArea = zA.back; R.pathArea = zA.path + (pocket ? access.filter(p => p.role === "access-buy").reduce((s, p) => s + G.area(p.poly), 0) : 0);
+  R.base = ownArea - zA.road;
+
+  // ---------- 樓地板與法規 ----------
+  const n = R.units.length, foot = +lay.foot, floors = +lay.floors;
+  const bal = +lay.balcony || 0;
+  const balEx = Math.min(bal, Math.max(S.balcony.ratio * foot, S.balcony.min));
+  const inA = R.units.reduce((s, u) => s + (u.indoor ? u.cars * stall.w * stall.l : 0), 0);
+  R.n = n; R.bldA = n * foot;
+  R.floorTotal = n * (foot + bal) * floors;                                  // 營造用總樓地板（含陽臺）
+  R.inA = inA;
+  R.farFloor = n * (foot + (bal - balEx)) * floors - (S.indoorParkingExemptFar ? inA : 0);
+  R.cars = R.units.reduce((s, u) => s + u.cars, 0);
+  const bc = (+C.site.bc || 0) / 100, far = (+C.site.far || 0) / 100, bonus = (+C.site.bonus || 0) / 100;
+  R.coverMax = R.base * bc; R.farBase = R.base * far; R.farMax = R.farBase * (1 + bonus);
+  // 法定停車
+  const pk = urban ? S.parking.urban : S.parking.nonurban;
+  const pf = n * foot * floors - inA;
+  const req1 = a => a <= pk.exempt ? 0 : Math.ceil((a - pk.exempt) / pk.per);
+  let legalPark;
+  if (+C.site.parkPerUnit > 0) legalPark = Math.ceil(n * +C.site.parkPerUnit);
+  else legalPark = S.parking.basis === "unit" ? n * req1(pf / Math.max(n, 1)) : req1(pf);
+  R.legalPark = legalPark;
+
+  const ck = (item, law, design, ok, src) => R.checks.push({ item, law, design, ok, src });
+  const f2 = x => (+x).toFixed(2);
+  ck("與建築線連接長度", `≥ ${S.privateRoad.minContact} m`, `${f2(R.contact)} m`, R.contact >= S.privateRoad.minContact, "建築技術規則建築設計施工編第 2 條");
+  if (R.W) ck("私設通路寬度", `≥ ${Wreq} m（長 ${f2(L)} m${R.floorTotal >= S.privateRoad.bigFloor ? "，總樓地板 ≥ 1,000 m²" : ""}）`, `${W} m${+lay.pw > 0 ? "（自訂）" : ""}`, W >= Wreq, S.privateRoad.src);
+  if (res.plan === "D" && res.pathInfo) ck("通路連接", "須接建築線或其他通路", res.pathInfo.map((p, i) => `通路 ${i + 1}：${p.conn ? "接" + p.conn : "未連接"}`).join("；"), res.pathInfo.every(p => p.conn), "建築技術規則建築設計施工編第 1 條第 38 款");
+  if (pocket) ck("通路地現況寬度", `需 ${W} m`, `約 ${f2(pocket.exW)} m${pocket.deficit(W) > 0 ? `，由主基地讓出 ${f2(pocket.deficit(W))} m` : ""}`, true, "建築技術規則建築設計施工編第 2 條");
+  ck("建蔽率", `${f2(R.coverMax)} m²（${C.site.bc}%）`, `${f2(R.bldA)} m²（${f2(R.base ? R.bldA / R.base * 100 : 0)}%）`, R.bldA <= R.coverMax + 1e-6, urban ? "都市計畫法臺灣省施行細則第 32 條／土管要點" : "非都市土地使用管制規則第 9 條");
+  ck("容積率", `${f2(R.farMax)} m²（${C.site.far}%${bonus ? ` + 獎勵 ${C.site.bonus}%` : ""}）`, `${f2(R.farFloor)} m²（${f2(R.base ? R.farFloor / R.base * 100 : 0)}%）${inA && S.indoorParkingExemptFar ? `；已扣室內停車 ${f2(inA)} m² ⚠` : ""}${bal ? `；陽臺每層免計 ${f2(balEx)} m²／戶` : ""}`, R.farFloor <= R.farMax + 1e-6, "建築技術規則建築設計施工編第 161、162 條");
+  if (bonus) ck("容積獎勵上限", `≤ ${S.bonusCap.urban * 100}%（1.2 倍法定容積）`, `${C.site.bonus}%`, bonus <= S.bonusCap.urban + 1e-9, S.bonusCap.src);
+  ck("法定停車", `${legalPark} 輛（${+C.site.parkPerUnit > 0 ? `都市計畫書：每戶 ${C.site.parkPerUnit} 輛` : `${S.parking.basis === "unit" ? "每戶" : "整棟"}計 ⚠`}）`, `${R.cars} 輛`, R.cars >= legalPark, pk.src);
+  if (+lay.rear > 0) ck("建物後側距地界", `≥ ${f2(lay.rear)} m`, "每戶後側均已留設", true, S.unit.src);
+  ck("退縮地、通路內停車", "不得設置", "車位均在退縮地與通路以外", true, "彰化縣都市設計審議原則／團隊規則");
+  const arc = arcadeCheck(C, S, R);
+  if (arc) ck("騎樓／無遮簷人行道", arc.law, arc.design, arc.ok, arc.src);
+  ck("法定空地", "基地面積 − 建築面積", `${f2(R.base - R.bldA)} m²`, true, "建築技術規則建築設計施工編第 1 條");
+
+  // ---------- 財務 ----------
+  R.fin = finance(C, R);
+  R.ok = true;
+  return R;
+}
+
+// ---------- 建築線推估 ----------
+export function roadSetback(rd, C, S, urban) {
+  const w = +rd.width || 0;
+  if (rd.type === "plan") {
+    const plan = +rd.planWidth || w;
+    return { sb: Math.max(0, (plan - w) / 2), req: plan, why: plan > w ? `計畫道路寬 ${plan} m，現況 ${w} m：以中心線往基地側量 ${plan / 2} m 推估` : "計畫道路：建築線 = 道路境界線（推估）" };
+  }
+  if (!urban || rd.type === "nonurban") {
+    const N = S.nonurbanCenterline;
+    return w >= N.keepIfWidth ? { sb: 0, req: w, why: `道路寬 ≥ ${N.keepIfWidth} m，免退讓` } : { sb: Math.max(0, N.half - w / 2), req: 2 * N.half, why: `非都市土地：自道路中心線退讓 ${N.half} m（${N.src}）` };
+  }
+  const req = laneWidthRequired(S, C.site.county, rd, { urban, industrial: !!rd.industrial });
+  if (req == null) return { sb: 0, req: w, why: `${C.site.county || "此縣市"}沒有現有巷道範本，請手畫建築線或於設定頁新增`, unknown: true };
+  return w >= req ? { sb: 0, req, why: `現有巷道寬 ${w} m ≥ ${req} m，免退讓` } : { sb: (req - w) / 2, req, why: `現有巷道應退讓至合計 ${req} m：均等退讓，基地側退 ${((req - w) / 2).toFixed(2)} m` };
+}
+
+function frameFromLine(l, polys) {
+  const a = l.a, b = l.b, L = G.dist(a, b); if (L < .5) return null;
+  const u = G.mul(G.sub(b, a), 1 / L); let n = [-u[1], u[0]];
+  const side = s => polys.reduce((t, P) => t + G.area(G.clip(P, p => s * G.dot(G.sub(p, a), n))), 0);
+  if ((side(1) < side(-1)) !== !!l.flip) n = G.mul(n, -1);
+  return G.lineFrame(a, b, n);
+}
+
+// ---------- 袋地：經通路地連接建築線 ----------
+function pocketAccess(build, access, bls, stall) {
+  const shared = [];
+  build.forEach(p => p.poly.forEach((a, i) => {
+    const b = p.poly[(i + 1) % p.poly.length], L = G.dist(a, b); if (L < .5) return;
+    const mid = G.lerp(a, b, .5), u = G.mul(G.sub(b, a), 1 / L); let n = [-u[1], u[0]];
+    if (!G.inside(G.add(mid, G.mul(n, .1)), p.poly)) n = G.mul(n, -1);
+    const acc = access.find(q => G.inside(G.add(mid, G.mul(n, -.1)), q.poly));
+    if (acc) shared.push({ a, b, n, L, acc });
+  }));
+  if (!shared.length) return null;
+  const e = shared.reduce((x, y) => (y.L > x.L ? y : x));
+  const f = G.lineFrame(e.a, e.b, e.n);
+  // 通路地現況寬度：沿共用邊取樣，往通路地內量到對側地界的距離，取中位數
+  const ws = [];
+  for (let k = 1; k < 10; k++) {
+    const o = f.at(f.len * k / 10, -0.02), d = G.mul(f.n, -1), far = G.add(o, G.mul(d, 200));
+    let best = Infinity;
+    e.acc.poly.forEach((a, i) => {
+      const b = e.acc.poly[(i + 1) % e.acc.poly.length], r = G.sub(far, o), q = G.sub(b, a), den = G.crs(r, q);
+      if (Math.abs(den) < 1e-12) return;
+      const t = G.crs(G.sub(a, o), q) / den, u = G.crs(G.sub(a, o), r) / den;
+      if (t > 1e-4 && u >= 0 && u <= 1) best = Math.min(best, t * 200);
+    });
+    if (best < 200) ws.push(best);
+  }
+  ws.sort((a, b) => a - b);
+  const exW = ws.length ? ws[ws.length >> 1] : G.area(e.acc.poly) / e.L;
+  const accBl = bls.filter(b => b.key.startsWith(e.acc.no + ":"));
+  const entry = accBl.length ? accBl.reduce((x, y) => (y.frontage > x.frontage ? y : x)) : bls[0];
+  const deficit = W => Math.max(0, W - exW);
+  return {
+    acc: e.acc, exW, f, entry, deficit,
+    main: { key: "pocket", f, t0: 0, frontage: e.L, pocket: true },
+    frame: () => f,
+    t0: W => deficit(W),
+    zones: W => deficit(W) > 0 ? [{ type: "access", poly: [f.at(0, -1), f.at(f.len, -1), f.at(f.len, deficit(W)), f.at(0, deficit(W))], label: "通路拓寬" }] : []
+  };
+}
+
+// 通路長度：自建築線起算至最遠一戶出入口
+function accessLength(res, main, pocket, lay, W) {
+  const U = res.units || [];
+  if (pocket) {
+    if (!U.length) return 0;
+    const e = pocket.entry.f, ent = e.at(e.len / 2, pocket.entry.sb || 0);
+    return Math.max(...U.map(u => G.dist(ent, u.door)));
+  }
+  if (res.plan === "B" && res.road) return res.road.len;
+  if (res.plan === "D" && res.pathInfo) return Math.max(0, ...res.pathInfo.map(p => p.L));
+  return 0;
+}
+
+// ---------- 單戶 ----------
+function makeUnit(P, g, w, b, stall, rear) {
+  const d = g.p + b;
+  const c = [P(0, 0), P(w, 0), P(w, d), P(0, d)];
+  const box = (x, cw, ch) => [P(x, 0), P(x + cw, 0), P(x + cw, ch), P(x, ch)];
+  const cw = g.cars * stall.w;
+  const park = g.indoor ? box((w - cw) / 2, cw, stall.l) : [c[0], c[1], P(w, g.p), P(0, g.p)];
+  const stalls = g.indoor ? [] : g.parallel ? [box((w - stall.l) / 2, stall.l, stall.w)] : Array.from({ length: g.cars }, (_, k) => box((w - cw) / 2 + k * stall.w, stall.w, stall.l));
+  return {
+    c, park, stalls, cars: g.cars, indoor: !!g.indoor,
+    bld: [P(0, g.p), P(w, g.p), c[2], c[3]],
+    back: rear > 0 ? [P(0, d), P(w, d), P(w, d + rear), P(0, d + rear)] : null,
+    door: P(w / 2, 0), w, d
+  };
+}
+function unitOK(ctx, u, extra = []) {
+  if (!ctx.buildR.contains(u.c)) return false;
+  const s = G.shrink(u.c);
+  if (ctx.zones.some(z => G.overlap(s, z.poly))) return false;
+  if (extra.some(q => G.overlap(s, q))) return false;
+  if (u.back && !ctx.allR.contains(u.back)) return false;
+  return true;
+}
+
+// 方案 A：沿建築線排列
+function layA(ctx, f, o, g, t0) {
+  const b = +o.foot / +o.w, out = [];
+  for (let s = 0; s + +o.w <= f.len + 1e-6;) {
+    const u = makeUnit((x, y) => f.at(s + x, t0 + y), g, +o.w, b, ctx.stall, ctx.rear);
+    if (unitOK(ctx, u, out.map(v => v.c))) { out.push(u); s += +o.w; } else s += 0.1;
+  }
+  return { units: out };
+}
+// 方案 B：由建築線垂直拉一條私設通路，兩側排戶
+function layB(ctx, main, o, g, W) {
+  const f = main.f, b = +o.foot / +o.w, w = +o.w;
+  let best = { units: [], road: null };
+  for (let c = W / 2; c <= f.len - W / 2 + 1e-6; c += 0.5) {
+    const units = []; let tmax = 0;
+    const roadRect = t => [f.at(c - W / 2, main.sb), f.at(c + W / 2, main.sb), f.at(c + W / 2, t), f.at(c - W / 2, t)];
+    for (const side of [1, -1]) {
+      const sA = c + side * W / 2;
+      for (let t = main.t0; t < 400;) {
+        if (!ctx.buildR.contains(roadRect(t + w)) && !ctx.allR.contains(roadRect(t + w))) break;
+        const u = makeUnit((x, y) => f.at(sA + side * y, t + x), g, w, b, ctx.stall, ctx.rear);
+        const road = roadRect(t + w);
+        if (unitOK(ctx, u, [...units.map(v => v.c), G.shrink(road)])) { units.push(u); tmax = Math.max(tmax, t + w); t += w; } else t += 0.2;
+      }
+    }
+    if (units.length > best.units.length) best = { units, road: { c, len: tmax - main.sb, poly: roadRect(tmax) } };
+  }
+  return best;
+}
+// 方案 D：手畫私設通路（可轉折、可多條）
+export function pathPolys(paths, W) {
+  const out = [];
+  paths.forEach(pp => { for (let i = 0; i + 1 < pp.length; i++) {
+    const a = pp[i], b = pp[i + 1], L = G.dist(a, b); if (L < .01) continue;
+    const u = G.mul(G.sub(b, a), 1 / L), n = [-u[1], u[0]], h = W / 2;
+    const a2 = i > 0 ? G.sub(a, G.mul(u, h)) : a, b2 = i + 2 < pp.length ? G.add(b, G.mul(u, h)) : b;
+    out.push([G.add(a2, G.mul(n, h)), G.add(b2, G.mul(n, h)), G.sub(b2, G.mul(n, h)), G.sub(a2, G.mul(n, h))]);
+  } });
+  return out;
+}
+function layD(ctx, o, g, W, pathsIn) {
+  const paths = pathsIn.filter(p => p.length >= 2), polys = pathPolys(paths, W), units = [];
+  const b = +o.foot / +o.w, w = +o.w;
+  paths.forEach(pp => { for (let i = 0; i + 1 < pp.length; i++) {
+    const a = pp[i], c = pp[i + 1], L = G.dist(a, c); if (L < w) continue;
+    const u = G.mul(G.sub(c, a), 1 / L), n = [-u[1], u[0]];
+    for (const side of [1, -1]) {
+      for (let x = 0; x + w <= L + 1e-6;) {
+        const P = (xx, yy) => G.add(G.add(a, G.mul(u, x + xx)), G.mul(n, side * (W / 2 + yy)));
+        const un = makeUnit(P, g, w, b, ctx.stall, ctx.rear);
+        if (unitOK(ctx, un, [...polys.map(q => G.shrink(q)), ...units.map(v => v.c)])) { units.push(un); x += w; } else x += .1;
+      }
+    }
+  } });
+  // 連接檢查：起點或終點在建築線上，或接到另一條通路
+  const plen = pp => pp.slice(1).reduce((s, p, i) => s + G.dist(p, pp[i]), 0);
+  const onBL = p => ctx.bls.some(bl => { const [s, t] = bl.f.loc(p); return Math.abs(t - bl.sb) < .8 && s > -.8 && s < bl.f.len + .8; });
+  const pathInfo = paths.map((pp, i) => {
+    const s0 = pp[0], e0 = pp[pp.length - 1];
+    if (onBL(s0) || onBL(e0)) return { conn: "建築線", len: plen(pp) };
+    for (let j = 0; j < paths.length; j++) if (j !== i) for (let k = 0; k + 1 < paths[j].length; k++)
+      if (G.distSeg(s0, paths[j][k], paths[j][k + 1]) < 1.2 || G.distSeg(e0, paths[j][k], paths[j][k + 1]) < 1.2) return { conn: "通路 " + (j + 1), parent: j, len: plen(pp) };
+    return { conn: null, len: plen(pp) };
+  });
+  pathInfo.forEach(p => { p.L = p.parent != null ? p.len + pathInfo[p.parent].len : p.len; });
+  return { units, polys, paths, pathInfo };
+}
+
+// 指定戶數：找出排得下 N 戶的最大面寬
+function byCount(pickMode, W, N, S) {
+  let best = null;
+  for (let w = S.unit.wMax; w >= S.unit.wMin - 1e-9; w = +(w - 0.1).toFixed(2)) {
+    const r = pickMode(W, w);
+    if (r.units.length >= N) { best = { ...r, units: r.units.slice(0, N), w }; break; }
+    if (!best || r.units.length > best.units.length) best = { ...r, w };
+  }
+  return best;
+}
+
+// ---------- 騎樓 ----------
+function arcadeCheck(C, S, R) {
+  if (C.site.zoneType === "nonurban") return null;
+  const c = S.counties[C.site.county];
+  if (!c || !c.arcade) return null;
+  const a = c.arcade, zone = C.site.zone || "";
+  const roads = (C.roads || []).filter(r => r.type === "plan");
+  if (!roads.length) return { law: `面臨 ${a.roadMin} m 以上計畫道路須設（深 ${a.depth} m）`, design: "未臨計畫道路", ok: true, src: c.src };
+  const wmax = Math.max(...roads.map(r => +r.planWidth || +r.width || 0));
+  let need = a.zones.some(z => zone.includes(z)) && wmax >= a.roadMin;
+  if (a.residentialRoadMin && zone.includes("住宅")) need = wmax >= a.residentialRoadMin;
+  return need
+    ? { law: `${zone}面臨 ${wmax} m 計畫道路：應設騎樓或無遮簷人行道 ${a.depth} m（土管要點另有退縮者從其規定）`, design: "請在道路設定填入「退縮建築」距離", ok: null, src: c.src }
+    : { law: `面臨 ${a.roadMin} m 以上計畫道路須設`, design: `計畫道路 ${wmax} m，免設`, ok: true, src: c.src };
+}
+
+// ---------- 財務（萬元） ----------
+export function finance(C, R) {
+  const items = C.finance.items || [], out = {};
+  const landPing = G.toPing(R.ownArea || 0), floorPing = G.toPing(R.floorTotal || 0);
+  const rows = [];
+  // 先算非百分比，再算百分比（可互相引用一層）
+  const val = it => {
+    if (it.method === "area") return (it.basis === "floor" ? floorPing : landPing) * (+it.unit || 0);
+    if (it.method === "fixed") return +it.amount || 0;
+    if (it.method === "pct") { const ref = items.find(x => x.id === it.of); return ref && ref.method !== "pct" ? val(ref) * (+it.pct || 0) / 100 : 0; }
+    return 0;
+  };
+  items.forEach(it => { const v = val(it); out[it.id] = v; rows.push({ ...it, value: v, basisText: it.method === "area" ? `${(it.basis === "floor" ? floorPing : landPing).toFixed(2)} 坪 × ${it.unit} 萬` : it.method === "pct" ? `${(items.find(x => x.id === it.of) || {}).name || "?"} × ${it.pct}%` : "直接輸入" }); });
+  const cost = rows.reduce((s, r) => s + r.value, 0);
+  const n = R.n || 0, pr = C.finance.price;
+  const perUnitPing = G.toPing(n ? R.floorTotal / n : 0);
+  const lo = pr.mode === "ping" ? n * perUnitPing * (+pr.lo || 0) : n * (+pr.lo || 0);
+  const hi = pr.mode === "ping" ? n * perUnitPing * (+pr.hi || 0) : n * (+pr.hi || 0);
+  return { rows, cost, lo, hi, profitLo: lo - cost, profitHi: hi - cost, perUnitPing, perUnitCost: n ? cost / n : 0 };
+}
+
+// ---------- 自動方案比較（逐一計算，讓畫面不卡住） ----------
+export function optionCombos(C, S) {
+  const ws = [...new Set([+C.layout.w, 5, 6, 7].filter(w => w >= S.unit.wMin && w <= S.unit.wMax))];
+  const out = [];
+  for (const park of ["two", "in2", "par", "one", "in1"]) for (const w of ws) for (const floors of [3, 4]) out.push({ plan: C.layout.plan === "D" ? "auto" : C.layout.plan, park, w, floors, unitMode: "width" });
+  return out;
+}
+export function optionRow(C, S, combo) {
+  const R = compute(C, S, combo);
+  if (!R.ok || !R.n) return null;
+  return { ...combo, plan: R.res.plan, n: R.n, cars: R.cars, cover: R.base ? R.bldA / R.base * 100 : 0, farPct: R.base ? R.farFloor / R.base * 100 : 0, okAll: R.checks.every(c => c.ok !== false), profit: (R.fin.profitLo + R.fin.profitHi) / 2, perPing: R.fin.perUnitPing };
+}
+export function rankOptions(rows) {
+  const seen = new Set();
+  return rows.filter(Boolean).sort((a, b) => (b.okAll - a.okAll) || (b.profit - a.profit) || (b.w - a.w))
+    .filter(o => { const k = [o.plan, o.park, o.floors, o.n].join(); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 12);
+}
+
+// ---------- 新案件 ----------
+export function newCase(S, name = "新案件") {
+  return {
+    v: 1, id: "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    name, created: new Date().toISOString(), updated: new Date().toISOString(),
+    site: { county: "", town: "", section: "", landnos: "", zoneType: "urban", planArea: "", zone: "住宅區", bc: 60, far: 200, bonus: 0, parkPerUnit: 0, lookup: null, confirmed: false, road: "" },
+    cad: null, parcels: [],
+    bl: { mode: "auto", lines: [] },
+    roads: [],
+    layout: { plan: "auto", park: "auto", w: S.unit.w, foot: S.unit.foot, floors: S.unit.floors, rear: S.unit.rear, pw: 0, paths: [], unitMode: "width", count: 10, balcony: 0, main: null },
+    finance: JSON.parse(JSON.stringify(S.finance)),
+    market: { picks: null, manual: [], title: "", subtitle: "" },
+    geo: null
+  };
+}

@@ -1,0 +1,88 @@
+/*
+VOICE  工作工具：清楚、密度適中，像一份可以直接拿去開會的評估單
+IDEA   一張單線配置圖加上檢討表；圖是主角，數字跟著圖一起變
+PICTURE 左側配置圖（建築線紅、地界綠、通路黃、建物藍），右側分頁表單
+COLOUR 白底深字；圖面顏色沿用評估圖慣例；警示只用紅與琥珀
+TYPE   Noto Sans TC；數字等寬對齊
+*/
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#121416);--panel:light-dark(#f4f5f6,#1b1e21);--ink:light-dark(#16181a,#e9ecee);--mute:light-dark(#5c636a,#9aa3ab);
+  --line:light-dark(#dfe2e5,#2c3136);--seg:light-dark(#9aa1a8,#59616a);
+  --red:#e6261f;--grn:#00a05a;--yel:#ffb400;--blu:#0a5cff;--amb:#b26a00;--ok:#0b8a4a;--ng:#d0211a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.55 "Noto Sans TC",system-ui,-apple-system,"Microsoft JhengHei",sans-serif;overflow-x:clip}
+a{color:var(--blu)}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:7px 12px;min-height:38px}
+button:hover{border-color:var(--seg)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--blu);outline-offset:1px}
+button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.warn{color:var(--ng)}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:disabled{opacity:.45;cursor:default}
+input,select,textarea{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:7px 9px;min-height:38px;width:100%;font-size:16px}
+input[type=range]{padding:0;border:0;min-height:30px;accent-color:var(--blu)}
+input[type=checkbox],input[type=radio]{width:auto;min-height:auto;accent-color:var(--blu)}
+label{font-size:13px;color:var(--mute);display:block;margin-bottom:3px}
+.top{display:flex;align-items:center;gap:12px;padding:10px max(3vw,14px);border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:20;flex-wrap:wrap}
+.top h1{font-size:18px;margin:0;white-space:nowrap}
+.top .case{flex:1 1 200px}
+.top .case input{font-weight:700;border-color:transparent;background:transparent;padding-left:4px}
+.top .case input:hover,.top .case input:focus{border-color:var(--line)}
+.badge{display:inline-block;min-width:20px;padding:0 6px;border-radius:10px;background:var(--red);color:#fff;font-size:12px;line-height:20px;text-align:center;margin-left:4px}
+.wrap{padding:16px max(3vw,14px) 60px;max-width:1500px;margin:0 auto}
+.kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px 22px;margin:4px 0 16px}
+.kpi b{display:block;font-size:clamp(20px,2.4vw,30px);line-height:1.1;font-variant-numeric:tabular-nums;white-space:nowrap}
+.kpi span{font-size:12px;color:var(--mute)}
+.kpi.warn b{color:var(--ng)}
+.main{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(360px,1fr);gap:22px;align-items:start}
+.planbox{position:sticky;top:70px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--bg)}
+.planbar{display:flex;gap:6px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--line);flex-wrap:wrap;font-size:13px}
+.planbar .hint{flex:1;color:var(--mute)}
+.planbar button{min-height:32px;padding:3px 10px}
+#plan{display:block;width:100%;height:min(72vh,720px);touch-action:none;background:var(--bg)}
+#plan.drawing{cursor:crosshair}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;padding:8px 10px;font-size:12px;color:var(--mute);border-top:1px solid var(--line)}
+.legend i{display:inline-block;width:14px;height:10px;margin-right:5px;vertical-align:-1px;border-radius:2px}
+.tabs{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:12px;border-bottom:1px solid var(--line);padding-bottom:8px}
+.tabs button{border:0;background:transparent;padding:6px 10px;border-radius:6px;min-height:36px}
+.tabs button[aria-selected=true]{background:var(--panel);font-weight:700}
+.card{border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:14px;background:var(--bg)}
+.card h3{font-size:16px;margin:0 0 10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tag{font-size:11px;font-weight:400;padding:2px 8px;border-radius:999px;background:var(--panel);color:var(--mute)}
+.tag.auto{background:color-mix(in srgb,var(--yel) 25%,transparent);color:var(--amb)}
+.tag.ok{background:color-mix(in srgb,var(--ok) 15%,transparent);color:var(--ok)}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 12px}
+.row{display:grid;grid-template-columns:110px minmax(0,1fr) auto;gap:10px;align-items:center;margin:8px 0}
+.row label{margin:0}
+.row output{font-variant-numeric:tabular-nums;font-weight:700;min-width:64px;text-align:right}
+.seg{display:flex;flex-wrap:wrap;gap:4px}
+.seg button{min-height:34px;padding:4px 10px}
+.msg{font-size:14px;padding:9px 12px;border-radius:8px;background:var(--panel);margin:8px 0;border-left:3px solid var(--grn)}
+.msg.mid{border-left-color:var(--yel)}.msg.bad{border-left-color:var(--ng)}
+.note{font-size:12.5px;color:var(--mute);margin:4px 0}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:400;color:var(--mute);font-size:12.5px}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ok{color:var(--ok);font-weight:700}.ng{color:var(--ng);font-weight:700}.tbd{color:var(--amb);font-weight:700}
+.scroll{overflow-x:auto}
+.list{display:grid;gap:10px}
+.caseitem{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.caseitem b{font-size:16px}
+.drop{border:2px dashed var(--line);border-radius:12px;padding:18px;text-align:center;color:var(--mute)}
+.drop.on{border-color:var(--blu);color:var(--blu)}
+.pop{border:1px solid var(--blu);border-radius:10px;padding:10px 12px;margin:8px 0;background:color-mix(in srgb,var(--blu) 5%,var(--bg))}
+details summary{cursor:pointer;color:var(--mute);font-size:14px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;z-index:50;font-size:14px;max-width:90vw}
+.bar{height:9px;background:var(--panel);border-radius:2px;min-width:70px}.bar i{display:block;height:100%;background:var(--seg);border-radius:2px}
+tr.new .bar i{background:var(--blu)}
+.aer img{user-select:none;pointer-events:none}
+.foot{font-size:12px;color:var(--mute);border-top:1px solid var(--line);padding:14px max(3vw,14px)}
+[hidden]{display:none!important}
+@media(max-width:980px){.main{grid-template-columns:minmax(0,1fr)}.planbox{position:relative;top:0}#plan{height:62vh}.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:600px){.g3{grid-template-columns:repeat(2,minmax(0,1fr))}.row{grid-template-columns:92px minmax(0,1fr) auto}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}table{font-size:13px}}
+@media print{.top,.planbar,.tabs,button{display:none!important}.main{grid-template-columns:1fr}.planbox{position:static}}

@@ -1,0 +1,130 @@
+// 自動驗收測試：node tests/run.mjs
+// 驗收案例（需求規格第 14 節）＋計算工具的單元測試
+// 若 tests/pdf/ 內有謄本 PDF 且找得到 pdfjs-dist，另外測試 PDF 讀取
+import fs from "node:fs";
+import path from "node:path";
+import * as G from "../web/js/geom.js";
+import { compute, newCase } from "../web/js/engine.js";
+import { edgeNeighbors } from "../web/js/cadastral.js";
+import { DEFAULT_SETTINGS } from "../web/js/settings.js";
+import { pick, roadOf } from "../web/js/market.js";
+import { parseCsv } from "../scripts/lib.mjs";
+
+const DIR = path.dirname(new URL(import.meta.url).pathname);
+const S = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
+let pass = 0, fail = 0;
+function ok(name, cond, info = "") { if (cond) { pass++; console.log("  ✓", name); } else { fail++; console.log("  ✗", name, info); } }
+const near = (a, b, tol) => Math.abs(a - b) <= tol;
+
+function caseFrom(fx, roles = {}) {
+  const C = newCase(S);
+  Object.assign(C.site, { county: fx.meta.county, town: fx.meta.town, section: fx.meta.section, landnos: (fx.meta.landnos || []).join(",") });
+  C.cad = { W: fx.W, H: fx.H, segs: fx.segs, labels: fx.labels };
+  C.parcels = fx.parcels.map(p => ({ no: p.no, poly: p.poly, role: roles[p.no] || "base", edgeLabels: edgeNeighbors(p.poly, fx, fx.parcels.map(q => q.no)).map(x => x.label) }));
+  return C;
+}
+const fx = n => JSON.parse(fs.readFileSync(path.join(DIR, "fixtures", n + ".json"), "utf8"));
+
+console.log("幾何");
+ok("矩形面積", G.area([[0, 0], [10, 0], [10, 5], [0, 5]]) === 50);
+ok("點在多邊形內", G.inside([1, 1], [[0, 0], [10, 0], [10, 5], [0, 5]]) && !G.inside([11, 1], [[0, 0], [10, 0], [10, 5], [0, 5]]));
+ok("凸多邊形重疊", G.overlap([[0, 0], [2, 0], [2, 2], [0, 2]], [[1, 1], [3, 1], [3, 3], [1, 3]]) && !G.overlap([[0, 0], [1, 0], [1, 1], [0, 1]], [[1, 0], [2, 0], [2, 1], [1, 1]]));
+const reg = G.makeRegion([[[0, 0], [10, 0], [10, 10], [0, 10]], [[10, 0], [20, 0], [20, 10], [10, 10]]]);
+ok("兩宗合併後跨界矩形仍在基地內", reg.contains([[8, 2], [12, 2], [12, 4], [8, 4]]));
+ok("凹多邊形：矩形跨過缺口時判定不在內", !G.makeRegion([[[0, 0], [10, 0], [10, 10], [6, 10], [6, 4], [4, 4], [4, 10], [0, 10]]]).contains([[2, 6], [8, 6], [8, 8], [2, 8]]));
+
+console.log("實價登錄與行情");
+ok("CSV 引號與逗號", JSON.stringify(parseCsv('a,"b,c","d""e"\n1,2,3')) === JSON.stringify([["a", "b,c", 'd"e'], ["1", "2", "3"]]));
+ok("路名擷取", roadOf("彰化縣花壇鄉溪南街280巷12弄1~30號") === "溪南街" && roadOf("花壇鄉中山路二段294之20號") === "中山路二段");
+const today = new Date(2026, 10, 30);
+const data = { rows: [
+  ["花壇鄉", "花壇鄉宮口巷15號", "1150915", 1190, 25.99, 45.79, 33.56, 1.9, 3, "", 0, "宮口巷", "a"],
+  ["花壇鄉", "花壇鄉中山路二段294之20號", "1150715", 1080, 20.9, 51.66, 23.34, 34, 4, "", 0, "中山路二段", "b"],
+  ["花壇鄉", "花壇鄉光明路61號", "1150815", 550, 11.99, 45.89, 22.57, 44.3, 2, "二親等間交易", 1, "光明路", "c"],
+  ["花壇鄉", "花壇鄉中山路一段322號", "1140101", 1200, 24.4, 49.27, 25.3, 40.8, 3, "", 0, "中山路一段", "d"]
+] };
+let m = pick(data, { town: "花壇鄉", road: "中山路二段", today }, S.market);
+ok("同路段優先、排除特殊交易與過期資料", m.list[0].id === "b" && m.count === 2 && !m.list.some(r => r.id === "c" || r.id === "d"));
+ok("標題：同路段", m.title === "最接近的同路段成交為 1,080 萬元");
+m = pick(data, { town: "花壇鄉", road: "溪南街", today }, S.market);
+ok("標題：同鄉鎮中位數", m.title === "同鄉鎮近一年透天成交中位數為 1,135 萬元");
+m = pick(data, { town: "埤頭鄉", road: "", today }, S.market);
+ok("標題：查無資料", m.title === "周邊近一年無透天厝成交紀錄");
+
+console.log("驗收案例 2：彰化縣花壇鄉溪南段 1434（2026-11-30）");
+{
+  const F = fx("1434");
+  ok("謄本面積 1,828.85 m²", near(F.parcels[0].area, 1828.85, .05), F.parcels[0].area);
+  const C = caseFrom(F);
+  const labs = C.parcels[0].edgeLabels;
+  ok("北側相鄰地號判讀為 1376", labs.includes("1376"));
+  ok("東側相鄰判讀含 1433、1433-1、1433-2", ["1433", "1433-1", "1433-2"].every(x => labs.includes(x)));
+  C.roads = [{ label: "1376", type: "plan", width: 6, edgeKeys: [] }];
+  let R = compute(C, S);
+  ok("臨 1376 相接 40.52 m", near(R.contact, 40.52, .05), R.contact);
+  ok("自動方案為內通路、6 m 通路（總樓地板 ≥ 1,000 m²）", R.res.plan === "B" && R.W === 6, `${R.res.plan} ${R.W}`);
+  ok("後側距地界 1.5 m 時排出 12 戶（戶外 2 車）", R.n === 12 && R.res.mode === "two", `${R.n} ${R.res.mode}`);
+  ok("每戶後側退距帶都在地界內", R.units.every(u => u.back));
+  ok("法規全部符合", R.checks.every(c => c.ok !== false), JSON.stringify(R.checks.filter(c => c.ok === false)));
+  C.layout.rear = 0; R = compute(C, S);
+  ok("不留後側退距時 13 戶", R.n === 13, R.n);
+  C.layout.rear = 1.5;
+  C.roads = [{ label: "1376", type: "existing", width: 4, laneLength: 100, exits: 1, edgeKeys: [] }];
+  R = compute(C, S);
+  ok("彰化縣現有巷道 4 m、長 100 m → 退讓至 6 m，基地側退 1 m", near(R.roads[0].sb, 1, 1e-9) && R.roadZoneArea > 38 && R.roadZoneArea < 42, `${R.roads[0].sb} ${R.roadZoneArea}`);
+  C.roads = [{ label: "1376", type: "existing", width: 3, laneLength: 30, exits: 1, edgeKeys: [] }];
+  R = compute(C, S);
+  ok("巷道 3 m、單向 30 m → 退讓至 4 m（退 0.5 m）", near(R.roads[0].sb, .5, 1e-9));
+  C.roads = [{ label: "1376", type: "plan", width: 6, edgeKeys: [] }];
+  C.layout.plan = "D"; C.layout.paths = [[[45, 27.3], [51, 72]]];
+  R = compute(C, S);
+  ok("手畫通路：起點接建築線、6 m", R.pathInfo && R.pathInfo[0].conn === "建築線" && R.W === 6, JSON.stringify(R.pathInfo));
+  C.layout.pw = 4; R = compute(C, S);
+  ok("自訂通路寬 4 m < 法規 → 法規檢討不符", R.checks.find(c => c.item === "私設通路寬度").ok === false);
+  C.layout.pw = 0; C.layout.plan = "auto"; C.layout.paths = [];
+  C.layout.unitMode = "count"; C.layout.count = 8; R = compute(C, S);
+  ok("指定 8 戶時剛好 8 戶", R.n === 8, R.n);
+  C.layout.unitMode = "width";
+  C.bl = { mode: "draw", lines: [{ a: [24.6, 34.2], b: [64.3, 25.7], flip: false, type: "road" }, { a: [27, 31.5], b: [29.5, 50], flip: false, type: "setback" }] };
+  R = compute(C, S);
+  ok("手畫兩條建築線：退讓道路不計入基地、退縮建築計入", R.roadZoneArea > 100 && R.setbackArea > 20 && near(R.base, R.ownArea - R.roadZoneArea, 1e-6), `${R.roadZoneArea} ${R.setbackArea}`);
+}
+
+console.log("驗收案例 1：彰化縣埤頭鄉稻香段 555-9（袋地＋私設通路）");
+{
+  const F = fx("555");
+  const a9 = F.parcels.find(p => p.no === "555-9"), a8 = F.parcels.find(p => p.no === "555-8");
+  ok("555-9 ≈ 840.95 m²", near(a9.area, 840.95, .1), a9.area);
+  ok("555-8 ≈ 348.47 m²", near(a8.area, 348.47, .1), a8.area);
+  const C = caseFrom(F, { "555-9": "base", "555-8": "access-buy" });
+  Object.assign(C.site, { zone: "商業區", bc: 60, far: 240 });
+  // 使用者在圖上點選 555-8 南側三段為臨 606（自動判讀把西段誤判為 613，可在畫面修正）
+  C.roads = [{ label: "606", type: "existing", width: 8, edgeKeys: ["555-8:0", "555-8:1", "555-8:2"] }];
+  const R = compute(C, S);
+  ok("555-9 本身不臨路 → 以 555-8 為通路（袋地）", !!R.pocket);
+  ok("與 606 相接約 26.7 m（≥ 2 m）", near(R.contact, 26.7, .2), R.contact);
+  ok("通路長度約 60～75 m", R.L >= 60 && R.L <= 75, R.L);
+  ok("法定通路寬度 6 m", R.W === 6 && R.Wreq === 6, `${R.W} ${R.Wreq}`);
+  ok("555-8 現況寬度約 4.06 m", near(R.pocket.exW, 4.06, .15), R.pocket.exW);
+  const d = R.pocket.deficit(R.W);
+  ok("555-9 需讓出約 1.94 m", near(d, 1.94, .15), d);
+  ok("讓出面積約 127 m²", near(d * R.pocket.f.len, 127, 10), d * R.pocket.f.len);
+  ok("排出 11 戶", R.n === 11, R.n);
+  ok("總樓地板 > 1,000 m²", R.floorTotal > 1000);
+}
+
+// 選擇性：直接讀 PDF
+const pdfDir = path.join(DIR, "pdf");
+const pdfjsPath = process.env.PDFJS || ["node_modules/pdfjs-dist/legacy/build/pdf.mjs", "/opt/npm-tools/node_modules/pdfjs-dist/legacy/build/pdf.mjs"].map(p => path.resolve(p)).find(p => fs.existsSync(p));
+if (fs.existsSync(pdfDir) && pdfjsPath) {
+  console.log("謄本 PDF 讀取");
+  const pdfjs = await import(pdfjsPath);
+  const { parseCadastralPdf } = await import("../web/js/cadastral.js");
+  for (const f of fs.readdirSync(pdfDir).filter(f => f.endsWith(".pdf"))) {
+    const r = await parseCadastralPdf(pdfjs, new Uint8Array(fs.readFileSync(path.join(pdfDir, f))), {});
+    ok(`${f}：讀到 ${r.parcels.length} 宗著色土地（${r.parcels.map(p => p.no + " " + p.area).join("、")}）`, r.parcels.length > 0 && r.meta.scale > 0);
+  }
+}
+
+console.log(`\n通過 ${pass} 項，失敗 ${fail} 項`);
+process.exit(fail ? 1 : 0);
