@@ -113,6 +113,21 @@ console.log("驗收案例 1：彰化縣埤頭鄉稻香段 555-9（袋地＋私�
   ok("總樓地板 > 1,000 m²", R.floorTotal > 1000);
 }
 
+console.log("彰化縣地號查詢（縣府 find 回應，2026-12-01 實測格式）");
+{
+  const resp = JSON.parse(fs.readFileSync(path.join(DIR, "fixtures", "chcg-find-1434.json"), "utf8"));
+  const realFetch = globalThis.fetch; let asked = "";
+  globalThis.fetch = async u => { asked = u; return { ok: true, json: async () => resp }; };
+  const { findParcel } = await import("../web/js/lookup.js");
+  const r = await findParcel({ county: "彰化縣", town: "花壇鄉", section: "溪南段", landno: "1434" });
+  ok("不使用會被防火牆擋的 where 查詢", asked.includes("/find?") && !asked.includes("where="));
+  ok("從全縣同號土地挑出溪南段 1434，登記面積 1,828.85 m²", r.ok && r.regArea === 1828.85);
+  ok("帶出非都市土地：特定農業區・甲種建築用地", r.nonurban && r.nonurban.district === "特定農業區" && r.nonurban.landUse === "甲種建築用地");
+  const r2 = await findParcel({ county: "彰化縣", town: "花壇鄉", section: "不存在段", landno: "1434" });
+  ok("地段不符時回報查無", !r2.ok);
+  globalThis.fetch = realFetch;
+}
+
 // 選擇性：直接讀 PDF
 const pdfDir = path.join(DIR, "pdf");
 const pdfjsPath = process.env.PDFJS || ["node_modules/pdfjs-dist/legacy/build/pdf.mjs", "/opt/npm-tools/node_modules/pdfjs-dist/legacy/build/pdf.mjs"].map(p => path.resolve(p)).find(p => fs.existsSync(p));

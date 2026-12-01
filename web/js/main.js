@@ -708,14 +708,21 @@ async function doLookup() {
   C.geo = { lon, lat, rings: r.rings, src: r.source };
   if (r.regArea) { const p = C.parcels.find(q => q.no === no); if (p && !p.regArea) p.regArea = r.regArea; }
   let html = `地號定位成功（${lat.toFixed(5)}, ${lon.toFixed(5)}）${r.regArea ? `，登記面積 ${f2(r.regArea)} m²` : ""}。`;
-  const z = await findZone(s.county, lon, lat, S.proxyUrl);
-  if (z.ok && z.urban) {
+  const nu = r.nonurban;
+  const z = nu ? { ok: true, urban: false, skip: true } : await findZone(s.county, lon, lat, S.proxyUrl);
+  if (nu) {
+    s.zoneType = "nonurban"; s.zone = nu.landUse || s.zone; s.planArea = "";
+    const d = S.zoneDefaults.nonurban[nu.landUse];
+    if (d) { s.bc = d[0]; s.far = d[1]; }
+    html += `<br>非都市土地：<b>${esc(nu.district)}・${esc(nu.landUse || "未編定")}</b>${nu.landClass ? `（地目：${esc(nu.landClass)}）` : ""}${d ? `，建蔽 ${d[0]}%／容積 ${d[1]}%（非都市土地使用管制規則第 9 條上限，地方可能調降）` : "，請手動輸入建蔽率、容積率"}${nu.value ? `。公告土地現值 ${f0(nu.value)} 元／m²（約 ${f2(nu.value * 3.305785 / 10000)} 萬／坪）` : ""}。`;
+  }
+  else if (z.ok && z.urban) {
     s.zoneType = "urban"; if (z.zone) s.zone = String(z.zone); if (z.plan) s.planArea = String(z.plan);
     if (z.bc) s.bc = parseFloat(z.bc); if (z.far) s.far = parseFloat(z.far);
     if (!z.bc || !z.far) { const pa = S.planAreas.find(p => p.county === s.county && p.name === s.planArea); const d = pa && pa.zones[s.zone] || S.zoneDefaults.urban[s.zone]; if (d) { if (!z.bc) s.bc = d[0]; if (!z.far) s.far = d[1]; } }
     html += `<br>使用分區：<b>${esc(z.zone)}</b>${z.plan ? `（${esc(z.plan)}）` : ""}${z.bc ? `，建蔽 ${esc(z.bc)}` : ""}${z.far ? `，容積 ${esc(z.far)}` : ""}。<details><summary>原始資料</summary><pre style="white-space:pre-wrap;font-size:12px">${esc(JSON.stringify(z.attrs, null, 1))}</pre></details>`;
-  } else if (z.ok) { s.zoneType = "nonurban"; html += `<br>${esc(z.why)}，請手動選擇使用分區與使用地類別。`; }
-  else html += `<br>分區查詢：${esc(z.why)}`;
+  } else if (z.ok && !z.skip) { s.zoneType = "nonurban"; html += `<br>${esc(z.why)}，請手動選擇使用分區與使用地類別。`; }
+  else if (!z.ok) html += `<br>分區查詢：${esc(z.why)}`;
   s.lookup = { at: new Date().toISOString(), src: r.source }; s.confirmed = false;
   A.lookupMsg = { lv: "mid", html: html + `<br>以上為自動查得，請確認後勾選「我已確認」。正式依據為土地使用分區證明。` };
   changed(true);
