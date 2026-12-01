@@ -117,7 +117,7 @@ function renderCase() {
         <div class="planbar"><span class="hint" id="hint"></span>
           <button data-act="zoom-in" aria-label="放大">＋</button><button data-act="zoom-out" aria-label="縮小">－</button><button data-act="zoom-fit">全圖</button></div>
         <svg id="plan" role="img" aria-label="基地配置圖"></svg>
-        <div class="legend"><span><i style="background:var(--red)"></i>推估建築線</span><span><i style="border:2px solid var(--grn)"></i>基地地界</span><span><i style="background:color-mix(in srgb,var(--yel) 65%,transparent)"></i>道路退讓／私設通路</span><span><i style="background:repeating-linear-gradient(45deg,var(--yel) 0 2px,transparent 2px 5px);border:1px solid var(--yel)"></i>退縮建築</span><span><i style="background:color-mix(in srgb,var(--blu) 25%,transparent);border:1px solid var(--blu)"></i>透天建物</span><span><i style="border:1px dashed var(--seg)"></i>車位</span><span><i style="background:color-mix(in srgb,var(--grn) 22%,transparent)"></i>後側退距</span></div>
+        <div class="legend"><span><i style="background:var(--red)"></i>推估建築線</span><span><i style="border:2px solid var(--grn)"></i>基地地界</span><span><i style="background:color-mix(in srgb,var(--yel) 65%,transparent)"></i>道路退讓／私設通路</span><span><i style="background:repeating-linear-gradient(45deg,var(--yel) 0 2px,transparent 2px 5px);border:1px solid var(--yel)"></i>退縮建築</span><span><i style="background:color-mix(in srgb,var(--blu) 25%,transparent);border:1px solid var(--blu)"></i>透天建物</span><span><i style="border:1px dashed var(--seg)"></i>車位</span><span><i style="background:color-mix(in srgb,var(--grn) 22%,transparent)"></i>後側退距／前院</span></div>
       </div>
       <div>
         <div class="tabs" role="tablist">${[["site", "基地"], ["bl", "建築線"], ["lay", "配置"], ["law", "法規"], ["fin", "財務"], ["mkt", "行情"], ["aer", "航照"]].map(([k, t]) => `<button role="tab" aria-selected="${A.tab === k}" data-act="tab" data-tab="${k}">${t}</button>`).join("")}</div>
@@ -196,6 +196,7 @@ function drawPlan() {
     // 分戶
     R.units.forEach((u, i) => {
       if (u.back) s += pg(u.back, `fill="color-mix(in srgb,var(--grn) 14%,transparent)" stroke="none"`);
+      if (u.indoor && u.yardPoly) s += pg(u.yardPoly, `fill="color-mix(in srgb,var(--grn) 9%,transparent)" stroke="none"`);
       if (!u.indoor) { s += pg(u.park, `fill="color-mix(in srgb,var(--ink) 4%,transparent)" stroke="none"`); u.stalls.forEach(q => s += pg(q, `fill="color-mix(in srgb,var(--ink) 8%,transparent)" stroke="var(--ink)" stroke-width="${sw}" stroke-dasharray="${px * 4} ${px * 3}"`)); }
       s += pg(u.bld, `fill="color-mix(in srgb,var(--blu) 22%,transparent)" stroke="var(--blu)" stroke-width="${sw * 1.4}"`);
       if (u.indoor) s += pg(u.park, `fill="color-mix(in srgb,var(--bg) 65%,transparent)" stroke="var(--ink)" stroke-width="${sw}" stroke-dasharray="${px * 4} ${px * 3}"`);
@@ -395,9 +396,11 @@ function tabLay() {
     ${L.unitMode === "count" ? `<div class="row"><label>戶數</label><input type="number" min="1" data-f="layout.count" value="${esc(L.count)}"><output data-live="countW"></output></div>` : `<div class="row"><label>每戶面寬</label><input type="range" min="${S.unit.wMin}" max="${S.unit.wMax}" step="0.1" data-f="layout.w" value="${L.w}"><output data-live="w"></output></div>`}
     <div class="row"><label>每戶建築面積</label><input type="range" min="28" max="80" step="1" data-f="layout.foot" value="${L.foot}"><output data-live="foot"></output></div>
     <div class="row"><label>樓層</label><div class="seg">${[3, 4, 5].map(n => `<button aria-pressed="${+L.floors === n}" data-act="set" data-f="layout.floors" data-v="${n}">${n} 層</button>`).join("")}</div><span></span></div>
+    <div class="row"><label>建物位置</label><div class="seg"><button aria-pressed="${(L.anchor || "rear") === "rear"}" data-act="set" data-f="layout.anchor" data-v="rear">從後側地界生成（保留前院）</button><button aria-pressed="${L.anchor === "front"}" data-act="set" data-f="layout.anchor" data-v="front">緊接車位</button></div><span></span></div>
     <div class="row"><label>車位</label><div class="seg"><button aria-pressed="${L.park === "auto"}" data-act="set" data-f="layout.park" data-v="auto">自動</button>${Object.entries(PARK).map(([k, p]) => `<button aria-pressed="${L.park === k}" data-act="set" data-f="layout.park" data-v="${k}">${p.label}</button>`).join("")}</div><span></span></div>
     <div class="g3">
       <div><label>後側距地界 m</label><input type="number" step="0.1" min="0" data-f="layout.rear" value="${esc(L.rear)}"></div>
+      ${(L.anchor || "rear") === "rear" ? `<div><label>前院最小深度 m</label><input type="number" step="0.5" min="0" data-f="layout.yardMin" value="${esc(L.yardMin ?? 2)}"></div>` : ""}
       <div><label>私設通路寬度 m（空白＝依法規）</label><input type="number" step="0.5" min="0" data-f="layout.pw" value="${+L.pw > 0 ? L.pw : ""}" placeholder="自動"></div>
       <div><label>陽臺 m²／層／戶</label><input type="number" step="0.5" min="0" data-f="layout.balcony" value="${esc(L.balcony || 0)}"></div>
     </div>
@@ -415,9 +418,9 @@ LIVE.countW = () => A.R && A.R.res && A.R.res.w ? `面寬 ${(+A.R.res.w).toFixed
 LIVE.layMsg = () => {
   const R = A.R, L = A.C.layout; if (!R || !R.ok) return "";
   const U = R.units, res = R.res || {};
-  if (!U.length) return `<p class="msg bad">排不下：每戶需深 ${f2(+L.foot / +L.w + S.stall.l)} m 以上（含前院停車）。可縮小每戶面積、改一樓室內停車，或調整建築線／通路。</p>`;
+  if (!U.length) return `<p class="msg bad">排不下：每戶需深 ${f2(+L.foot / +L.w + Math.max(S.stall.l, (L.anchor || "rear") === "rear" ? +(L.yardMin ?? 2) : 0) + +L.rear)} m 以上（前院＋建物＋後側退距）。可縮小每戶面積、改一樓室內停車，或調整建築線／通路。</p>`;
   const ind = U[0].indoor, left = +L.foot - U[0].cars * S.stall.w * S.stall.l;
-  return `<p class="msg ${res.mode === "two" ? "" : "mid"}">排出 <b>${U.length} 戶</b>（${PLAN[res.plan] || ""}），${PARK[res.mode] ? PARK[res.mode].label : ""}，每戶深 ${f2(U[0].d)} m。
+  return `<p class="msg ${res.mode === "two" ? "" : "mid"}">排出 <b>${U.length} 戶</b>（${PLAN[res.plan] || ""}），${PARK[res.mode] ? PARK[res.mode].label : ""}，${(L.anchor || "rear") === "rear" ? `建物從後側地界（退 ${f2(L.rear)} m）往通路生成，前院深 <b>${f2(Math.min(...U.map(u => u.yard)))}～${f2(Math.max(...U.map(u => u.yard)))} m</b>` : `每戶深 ${f2(U[0].d)} m`}，建物深 ${f2(+L.foot / +L.w)} m。
     ${res.nA != null && res.nB != null ? `<br>同條件下：沿建築線 ${res.nA} 戶、內通路 ${res.nB} 戶。` : ""}
     ${R.W ? `<br>私設通路寬 ${R.W} m、長 ${f2(R.L)} m${R.pathArea ? `，約 ${areaTxt(R.pathArea)}` : ""}。` : ""}
     ${ind ? `<br>一樓扣除車位後室內約剩 <b>${f2(left)} m²</b>。` : ""}
@@ -568,7 +571,8 @@ function renderSettings() {
     <div><label>預設值查核日期</label><input data-s="checkedAt" value="${esc(s.checkedAt)}"></div></div></div>
   <div class="card"><h3>分戶與車位預設</h3><div class="g3">
     <div><label>車位寬 m</label><input type="number" step="0.1" data-s="stall.w" value="${s.stall.w}"></div><div><label>車位長 m</label><input type="number" step="0.1" data-s="stall.l" value="${s.stall.l}"></div>
-    <div><label>每戶建築面積 m²</label><input type="number" data-s="unit.foot" value="${s.unit.foot}"></div><div><label>面寬下限 m</label><input type="number" step="0.1" data-s="unit.wMin" value="${s.unit.wMin}"></div><div><label>面寬上限 m</label><input type="number" step="0.1" data-s="unit.wMax" value="${s.unit.wMax}"></div><div><label>後側距地界 m</label><input type="number" step="0.1" data-s="unit.rear" value="${s.unit.rear}"></div></div>
+    <div><label>每戶建築面積 m²</label><input type="number" data-s="unit.foot" value="${s.unit.foot}"></div><div><label>面寬下限 m</label><input type="number" step="0.1" data-s="unit.wMin" value="${s.unit.wMin}"></div><div><label>面寬上限 m</label><input type="number" step="0.1" data-s="unit.wMax" value="${s.unit.wMax}"></div><div><label>後側距地界 m</label><input type="number" step="0.1" data-s="unit.rear" value="${s.unit.rear}"></div><div><label>前院最小深度 m</label><input type="number" step="0.5" data-s="unit.yardMin" value="${s.unit.yardMin ?? 2}"></div>
+    <div><label>新案件的建物位置</label><select data-s="unit.anchor"><option value="rear" ${(s.unit.anchor || "rear") === "rear" ? "selected" : ""}>從後側地界生成（保留前院）</option><option value="front" ${s.unit.anchor === "front" ? "selected" : ""}>緊接車位</option></select></div></div>
     <p class="note">車位尺寸：${esc(s.stall.src)}</p></div>
   <div class="card"><h3>法規預設值</h3><div class="g3">
     <div><label>停車：都市計畫內免設 m²</label><input type="number" data-s="parking.urban.exempt" value="${s.parking.urban.exempt}"></div><div><label>都市計畫內每幾 m² 一輛</label><input type="number" data-s="parking.urban.per" value="${s.parking.urban.per}"></div>

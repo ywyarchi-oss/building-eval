@@ -101,7 +101,9 @@ export function compute(C, S, over = {}) {
   else if (!main) R.msgs.push({ lv: "bad", t: "主基地沒有臨路，也沒有指定通路地。請把相鄰地號設為「購買作私設通路」或「承租作通路」，或手畫建築線。" });
 
   // ---------- 分戶 ----------
-  const ctx = { buildR, allR, zones, bls, stall, rear: +lay.rear || 0 };
+  const polyEdges = P => P.map((a, i) => [a, P[(i + 1) % P.length]]);
+  const raySegs = [...buildR.edges, ...allR.edges, ...zones.flatMap(z => polyEdges(z.poly))];
+  const ctx = { buildR, allR, zones, bls, stall, rear: +lay.rear || 0, anchor: lay.anchor || "rear", yardMin: lay.yardMin == null ? 2 : +lay.yardMin, raySegs };
   const run = (k, W, w) => {
     const g = parkGeom(k, stall); const ww = w ?? +lay.w;
     if (!g || ww < g.minW - 1e-9) return null;
@@ -283,21 +285,48 @@ function accessLength(res, main, pocket, lay, W) {
 }
 
 // ---------- 單戶 ----------
-function makeUnit(P, g, w, b, stall, rear) {
-  const d = g.p + b;
+// 從 o 沿 dir 射出，碰到任一線段的最近距離（太近的忽略，避免起點剛好壓在線上）
+function rayHit(o, dir, segs) {
+  let best = Infinity;
+  for (const [a, b] of segs) {
+    const q = G.sub(b, a), den = G.crs(dir, q);
+    if (Math.abs(den) < 1e-12) continue;
+    const t = G.crs(G.sub(a, o), q) / den, u = G.crs(G.sub(a, o), dir) / den;
+    if (t > 0.05 && u >= -1e-9 && u <= 1 + 1e-9) best = Math.min(best, t);
+  }
+  return best;
+}
+// 一戶。P(x, y)：x 沿臨接面（0～w）、y 往深處。
+// anchor = "rear"（預設，2026-12-01 規則）：建物從後側地界（退 rear）往通路生成，前院留在通路側，前院 ≥ 最小深度與車位深度
+// anchor = "front"：建物緊接在車位後面（舊做法）
+function makeUnit(P, g, w, b, stall, rear, ctx, extraSegs = []) {
+  let yard = g.p;
+  if (ctx && ctx.anchor === "rear") {
+    const o0 = P(0, 0), v = G.sub(P(0, 1), o0), dir = G.mul(v, 1 / Math.hypot(...v));
+    const segs = [...ctx.raySegs, ...extraSegs];
+    let D = Infinity;
+    for (const x of [0.02, w / 4, w / 2, 3 * w / 4, w - 0.02]) D = Math.min(D, rayHit(P(x, 0), dir, segs));
+    if (!isFinite(D)) return null;
+    yard = D - rear - b;
+    if (yard < Math.max(g.p, ctx.yardMin) - 1e-6) return null;
+  }
+  const d = yard + b;
   const c = [P(0, 0), P(w, 0), P(w, d), P(0, d)];
-  const box = (x, cw, ch) => [P(x, 0), P(x + cw, 0), P(x + cw, ch), P(x, ch)];
+  const box = (x, cw, ch, y0 = 0) => [P(x, y0), P(x + cw, y0), P(x + cw, y0 + ch), P(x, y0 + ch)];
   const cw = g.cars * stall.w;
-  const park = g.indoor ? box((w - cw) / 2, cw, stall.l) : [c[0], c[1], P(w, g.p), P(0, g.p)];
+  // 室內車位在建物一樓前段；戶外車位在前院靠通路側
+  const park = g.indoor ? box((w - cw) / 2, cw, stall.l, yard) : [c[0], c[1], P(w, yard), P(0, yard)];
   const stalls = g.indoor ? [] : g.parallel ? [box((w - stall.l) / 2, stall.l, stall.w)] : Array.from({ length: g.cars }, (_, k) => box((w - cw) / 2 + k * stall.w, stall.w, stall.l));
   return {
-    c, park, stalls, cars: g.cars, indoor: !!g.indoor,
-    bld: [P(0, g.p), P(w, g.p), c[2], c[3]],
+    c, park, stalls, cars: g.cars, indoor: !!g.indoor, yard,
+    yardPoly: yard > 0.05 ? [c[0], c[1], P(w, yard), P(0, yard)] : null,
+    bld: [P(0, yard), P(w, yard), c[2], c[3]],
     back: rear > 0 ? [P(0, d), P(w, d), P(w, d + rear), P(0, d + rear)] : null,
     door: P(w / 2, 0), w, d
   };
 }
 function unitOK(ctx, u, extra = []) {
+  if (!u) return false;
   if (!ctx.buildR.contains(u.c)) return false;
   const s = G.shrink(u.c);
   if (ctx.zones.some(z => G.overlap(s, z.poly))) return false;
@@ -310,7 +339,7 @@ function unitOK(ctx, u, extra = []) {
 function layA(ctx, f, o, g, t0) {
   const b = +o.foot / +o.w, out = [];
   for (let s = 0; s + +o.w <= f.len + 1e-6;) {
-    const u = makeUnit((x, y) => f.at(s + x, t0 + y), g, +o.w, b, ctx.stall, ctx.rear);
+    const u = makeUnit((x, y) => f.at(s + x, t0 + y), g, +o.w, b, ctx.stall, ctx.rear, ctx);
     if (unitOK(ctx, u, out.map(v => v.c))) { out.push(u); s += +o.w; } else s += 0.1;
   }
   return { units: out };
@@ -318,7 +347,7 @@ function layA(ctx, f, o, g, t0) {
 // 方案 B：由建築線垂直拉一條私設通路，兩側排戶
 function layB(ctx, main, o, g, W) {
   const f = main.f, b = +o.foot / +o.w, w = +o.w;
-  let best = { units: [], road: null };
+  let best = { units: [], road: null, yardSum: Infinity };
   for (let c = W / 2; c <= f.len - W / 2 + 1e-6; c += 0.5) {
     const units = []; let tmax = 0;
     const roadRect = t => [f.at(c - W / 2, main.sb), f.at(c + W / 2, main.sb), f.at(c + W / 2, t), f.at(c - W / 2, t)];
@@ -326,12 +355,14 @@ function layB(ctx, main, o, g, W) {
       const sA = c + side * W / 2;
       for (let t = main.t0; t < 400;) {
         if (!ctx.buildR.contains(roadRect(t + w)) && !ctx.allR.contains(roadRect(t + w))) break;
-        const u = makeUnit((x, y) => f.at(sA + side * y, t + x), g, w, b, ctx.stall, ctx.rear);
+        const u = makeUnit((x, y) => f.at(sA + side * y, t + x), g, w, b, ctx.stall, ctx.rear, ctx);
         const road = roadRect(t + w);
-        if (unitOK(ctx, u, [...units.map(v => v.c), G.shrink(road)])) { units.push(u); tmax = Math.max(tmax, t + w); t += w; } else t += 0.2;
+        if (unitOK(ctx, u, [...units.map(v => v.c), G.shrink(road)])) { units.push(u); tmax = Math.max(tmax, t + w); t += w; } else t += 0.1;
       }
     }
-    if (units.length > best.units.length) best = { units, road: { c, len: tmax - main.sb, poly: roadRect(tmax) } };
+    // 戶數相同時，選前院總和較小（較緊湊）的通路位置
+    const yardSum = units.reduce((t2, u) => t2 + u.yard, 0);
+    if (units.length > best.units.length || (units.length && units.length === best.units.length && yardSum < best.yardSum - 1e-6)) best = { yardSum, units, road: { c, len: tmax - main.sb, poly: roadRect(tmax) } };
   }
   return best;
 }
@@ -348,6 +379,7 @@ export function pathPolys(paths, W) {
 }
 function layD(ctx, o, g, W, pathsIn) {
   const paths = pathsIn.filter(p => p.length >= 2), polys = pathPolys(paths, W), units = [];
+  const pathSegs = polys.flatMap(P => P.map((a, i) => [a, P[(i + 1) % P.length]]));
   const b = +o.foot / +o.w, w = +o.w;
   paths.forEach(pp => { for (let i = 0; i + 1 < pp.length; i++) {
     const a = pp[i], c = pp[i + 1], L = G.dist(a, c); if (L < w) continue;
@@ -355,7 +387,7 @@ function layD(ctx, o, g, W, pathsIn) {
     for (const side of [1, -1]) {
       for (let x = 0; x + w <= L + 1e-6;) {
         const P = (xx, yy) => G.add(G.add(a, G.mul(u, x + xx)), G.mul(n, side * (W / 2 + yy)));
-        const un = makeUnit(P, g, w, b, ctx.stall, ctx.rear);
+        const un = makeUnit(P, g, w, b, ctx.stall, ctx.rear, ctx, pathSegs);
         if (unitOK(ctx, un, [...polys.map(q => G.shrink(q)), ...units.map(v => v.c)])) { units.push(un); x += w; } else x += .1;
       }
     }
@@ -449,7 +481,7 @@ export function newCase(S, name = "新案件") {
     cad: null, parcels: [],
     bl: { mode: "auto", lines: [] },
     roads: [],
-    layout: { plan: "auto", park: "auto", w: S.unit.w, foot: S.unit.foot, floors: S.unit.floors, rear: S.unit.rear, pw: 0, paths: [], unitMode: "width", count: 10, balcony: 0, main: null },
+    layout: { plan: "auto", park: "auto", w: S.unit.w, foot: S.unit.foot, floors: S.unit.floors, rear: S.unit.rear, anchor: S.unit.anchor || "rear", yardMin: S.unit.yardMin ?? 2, pw: 0, paths: [], unitMode: "width", count: 10, balcony: 0, main: null },
     finance: JSON.parse(JSON.stringify(S.finance)),
     market: { picks: null, manual: [], title: "", subtitle: "" },
     geo: null

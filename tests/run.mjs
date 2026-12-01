@@ -66,9 +66,15 @@ console.log("驗收案例 2：彰化縣花壇鄉溪南段 1434（2026-11-30）")
   ok("後側距地界 1.5 m 時排出 12 戶（戶外 2 車）", R.n === 12 && R.res.mode === "two", `${R.n} ${R.res.mode}`);
   ok("每戶後側退距帶都在地界內", R.units.every(u => u.back));
   ok("法規全部符合", R.checks.every(c => c.ok !== false), JSON.stringify(R.checks.filter(c => c.ok === false)));
+  ok("建物從後側地界生成：每戶前院 ≥ 車位深 5.5 m，且建物後側距地界剛好 1.5 m", R.units.every(u => u.yard >= 5.5 - 1e-6) && R.units.some(u => u.yard > 6));
+  C.layout.anchor = "front"; R = compute(C, S);
+  ok("舊做法（建物緊接車位）：12 戶、前院都是 5.5 m", R.n === 12 && R.units.every(u => Math.abs(u.yard - 5.5) < 1e-6), R.n);
   C.layout.rear = 0; R = compute(C, S);
-  ok("不留後側退距時 13 戶", R.n === 13, R.n);
-  C.layout.rear = 1.5;
+  ok("舊做法、不留後側退距時 13 戶", R.n === 13, R.n);
+  C.layout.anchor = "rear"; C.layout.rear = 1.5;
+  C.layout.park = "in2"; C.layout.yardMin = 3; R = compute(C, S);
+  ok("室內停車時前院仍 ≥ 前院最小深度 3 m", R.n > 0 && R.units.every(u => u.yard >= 3 - 1e-6), R.n);
+  C.layout.park = "auto"; C.layout.yardMin = 2;
   C.roads = [{ label: "1376", type: "existing", width: 4, laneLength: 100, exits: 1, edgeKeys: [] }];
   R = compute(C, S);
   ok("彰化縣現有巷道 4 m、長 100 m → 退讓至 6 m，基地側退 1 m", near(R.roads[0].sb, 1, 1e-9) && R.roadZoneArea > 38 && R.roadZoneArea < 42, `${R.roads[0].sb} ${R.roadZoneArea}`);

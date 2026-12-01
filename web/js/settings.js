@@ -8,7 +8,7 @@ export const DEFAULT_SETTINGS = {
   checkedAt: "2026-11-27",
   units: { primary: "ping" },            // ping=坪為主；m2=平方公尺為主
   stall: { w: 2.5, l: 5.5, src: "建築技術規則建築設計施工編第 60 條" },
-  unit: { foot: 40, wMin: 4, wMax: 7, w: 5.6, floors: 4, rear: 1.5, src: "使用者團隊慣例（2026-11-30 後側距地界 1.5 m）" },
+  unit: { foot: 40, wMin: 4, wMax: 7, w: 5.6, floors: 4, rear: 1.5, anchor: "rear", yardMin: 2, src: "使用者團隊慣例（2026-11-30 後側距地界 1.5 m；2026-12-01 建物從後側地界生成、保留前院）" },
   parkingAutoOrder: ["two", "in2", "par", "one", "in1"],
   indoorParkingExemptFar: true,          // ⚠ 室內停車位不計容積（待核對第 60 條連棟透天規定）
   parking: {
