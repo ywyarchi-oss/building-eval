@@ -186,3 +186,8 @@ tr.new .bar i{background:var(--blu)}
 @media(max-width:760px){.chip{font-size:14px;padding:4px 4px 4px 12px}.chip button{width:32px;height:32px}}
 .drawbar.top{top:10px;bottom:auto;right:60px}
 .drawbar.top:not([hidden])~.mapkpi,.planbox:has(.drawbar.top:not([hidden])) .mapkpi{display:none}
+/* 手畫通路微調 */
+.nudge{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.nudge span{font-size:13px;color:var(--mute)}
+.nudge button{min-width:58px;font-variant-numeric:tabular-nums}
+tr.sub td{border-top:0;padding-top:0}
