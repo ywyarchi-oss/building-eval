@@ -197,6 +197,21 @@ console.log("沿全部建築線排戶（和中段 131、130-13）");
   ok("前院不限時，建物退到後側地界（前院可大於 8 m）", Rn.units.some(u => u.yard > 8));
 }
 
+console.log("袋地＋手畫建築線（稻香段 555-8 臨 606）");
+{
+  const line = [[45.94, 85.80], [57.04, 86.73], [72.0, 91.1]];
+  const C = caseFrom(fx("555"), { "555-9": "base", "555-8": "access-buy" });
+  Object.assign(C.site, { bc: 60, far: 240 });
+  C.bl = { mode: "draw", lines: [{ pts: line, flip: false, type: "setback" }] };
+  const R = compute(C, S);
+  ok("建築線只貼著通路地 → 視為袋地、沿 555-8 拉通路", !!R.pocket && R.n === 11, `${!!R.pocket} ${R.n}`);
+  const C2 = caseFrom(fx("555"));
+  Object.assign(C2.site, { bc: 60, far: 240 });
+  C2.bl = { mode: "draw", lines: [{ pts: line, flip: false, type: "setback" }] };
+  const R2 = compute(C2, S);
+  ok("兩宗都設主基地而排不出時，提示把狹長的 555-8 改成通路地", R2.n === 0 && R2.msgs.some(m => m.t.includes("555-8 是狹長土地")));
+}
+
 // 選擇性：直接讀 PDF
 const pdfDir = path.join(DIR, "pdf");
 const pdfjsPath = process.env.PDFJS || ["node_modules/pdfjs-dist/legacy/build/pdf.mjs", "/opt/npm-tools/node_modules/pdfjs-dist/legacy/build/pdf.mjs"].map(p => path.resolve(p)).find(p => fs.existsSync(p));
