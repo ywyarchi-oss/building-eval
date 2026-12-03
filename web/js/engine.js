@@ -108,7 +108,7 @@ export function compute(C, S, over = {}) {
   // ---------- 分戶 ----------
   const polyEdges = P => P.map((a, i) => [a, P[(i + 1) % P.length]]);
   const raySegs = [...buildR.edges, ...allR.edges, ...zones.flatMap(z => polyEdges(z.poly))];
-  const ctx = { buildR, allR, zones, bls, stall, rear: +lay.rear || 0, anchor: lay.anchor || "rear", yardMin: lay.yardMin == null ? 2 : +lay.yardMin, raySegs };
+  const ctx = { buildR, allR, zones, bls, stall, rear: +lay.rear || 0, anchor: lay.anchor || "rear", yardMin: lay.yardMin == null ? 2 : +lay.yardMin, yardMax: +lay.yardMax || 0, raySegs };
   const run = (k, W, w) => {
     const g = parkGeom(k, stall); const ww = w ?? +lay.w;
     if (!g || ww < g.minW - 1e-9) return null;
@@ -116,9 +116,13 @@ export function compute(C, S, over = {}) {
     const o = { ...lay, w: ww };
     if (pocket) return { plan: "A", ...layA(ctx, pocket.frame(W), o, g, pocket.t0(W)) };
     const plan = lay.plan;
-    if (plan === "D") return { plan: "D", ...layD(ctx, o, g, W, lay.paths || []) };
-    const A = plan === "B" ? null : layA(ctx, main.f, o, g, main.t0);
-    const B = plan === "A" ? null : layB(ctx, main, o, g, W);
+    // 其他建築線也排戶（2026-12-01）：主要臨路排完後，依基地內長度由長到短沿其他建築線補排，不與已排的戶、通路重疊
+    const others = (lay.allLines != null && !+lay.allLines) ? [] : bls.filter(b2 => b2.onBuild && b2 !== main).sort((x, y) => y.frontage - x.frontage);
+    const more = (r, blocks = []) => { if (!r || !others.length) return r; const add = fillOthers(ctx, others, o, g, r.units, blocks); return { ...r, units: [...r.units, ...add], extra: add.length }; };
+    if (plan === "D") { const d = layD(ctx, o, g, W, lay.paths || []); return { plan: "D", ...more(d, d.polys) }; }
+    const A = plan === "B" ? null : more(layA(ctx, main.f, o, g, main.t0));
+    const B0 = plan === "A" ? null : layB(ctx, main, o, g, W);
+    const B = B0 && more(B0, B0.road ? [B0.road.poly] : []);
     if (plan === "A") return { plan: "A", ...A, nA: A.units.length };
     if (plan === "B") return { plan: "B", ...B, nB: B.units.length };
     return B.units.length > A.units.length ? { plan: "B", ...B, nA: A.units.length, nB: B.units.length } : { plan: "A", ...A, nA: A.units.length, nB: B.units.length };
@@ -356,6 +360,7 @@ function makeUnit(P, g, w, b, stall, rear, ctx, extraSegs = []) {
     if (!isFinite(D)) return null;
     yard = D - rear - b;
     if (yard < Math.max(g.p, ctx.yardMin) - 1e-6) return null;
+    if (ctx.yardMax > 0) yard = Math.min(yard, Math.max(ctx.yardMax, g.p, ctx.yardMin));   // 前院最大深度（0＝不限）
   }
   const d = yard + b;
   const c = [P(0, 0), P(w, 0), P(w, d), P(0, d)];
@@ -390,6 +395,20 @@ function layA(ctx, f, o, g, t0) {
     if (unitOK(ctx, u, out.map(v => v.c))) { out.push(u); s += +o.w; } else s += 0.1;
   }
   return { units: out };
+}
+// 沿其他建築線補排：已排的戶與通路都當成障礙（建物從後側往前生成時，射線也會碰到它們）
+function fillOthers(ctx, lines, o, g, placed, blocks) {
+  const b = +o.foot / +o.w, w = +o.w, out = [];
+  const edges = P => P.map((a, i) => [a, P[(i + 1) % P.length]]);
+  for (const bl of lines) {
+    const f = bl.f;
+    for (let s = 0; s + w <= f.len + 1e-6;) {
+      const obst = [...placed, ...out].map(v => v.c), segs = [...obst, ...blocks].flatMap(edges);
+      const u = makeUnit((x, y) => f.at(s + x, bl.t0 + y), g, w, b, ctx.stall, ctx.rear, ctx, segs);
+      if (unitOK(ctx, u, [...obst, ...blocks.map(q => G.shrink(q))]) && !(u.back && [...obst].some(q => G.overlap(G.shrink(u.back), q)))) { u.line = bl.label; out.push(u); s += w; } else s += 0.1;
+    }
+  }
+  return out;
 }
 // 方案 B：由建築線垂直拉一條私設通路，兩側排戶
 function layB(ctx, main, o, g, W) {
@@ -528,7 +547,7 @@ export function newCase(S, name = "新案件") {
     cad: null, parcels: [],
     bl: { mode: "auto", lines: [] },
     roads: [],
-    layout: { plan: "auto", park: "auto", w: S.unit.w, foot: S.unit.foot, floors: S.unit.floors, rear: S.unit.rear, anchor: S.unit.anchor || "rear", yardMin: S.unit.yardMin ?? 2, pw: 0, paths: [], unitMode: "width", count: 10, balcony: 0, main: null },
+    layout: { plan: "auto", park: "auto", w: S.unit.w, foot: S.unit.foot, floors: S.unit.floors, rear: S.unit.rear, anchor: S.unit.anchor || "rear", yardMin: S.unit.yardMin ?? 2, yardMax: 0, allLines: 1, pw: 0, paths: [], unitMode: "width", count: 10, balcony: 0, main: null },
     finance: JSON.parse(JSON.stringify(S.finance)),
     market: { picks: null, manual: [], title: "", subtitle: "" },
     geo: null
