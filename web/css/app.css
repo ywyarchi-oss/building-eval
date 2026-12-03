@@ -178,3 +178,11 @@ tr.new .bar i{background:var(--blu)}
   body:not(.incase) .toast{bottom:calc(16px + env(safe-area-inset-bottom))}
 }
 @media print{.top,.planbar,.tabs,button{display:none!important}.main{grid-template-columns:1fr}.planbox{position:static}}
+
+/* 已選地界（複選） */
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chip{display:inline-flex;align-items:center;gap:4px;background:color-mix(in srgb,var(--blu) 12%,var(--bg));border:1px solid color-mix(in srgb,var(--blu) 35%,transparent);border-radius:999px;padding:2px 4px 2px 10px;font-size:13px}
+.chip button{border:0;background:transparent;min-height:0;width:26px;height:26px;padding:0;font-size:16px;line-height:1;color:var(--mute)}
+@media(max-width:760px){.chip{font-size:14px;padding:4px 4px 4px 12px}.chip button{width:32px;height:32px}}
+.drawbar.top{top:10px;bottom:auto;right:60px}
+.drawbar.top:not([hidden])~.mapkpi,.planbox:has(.drawbar.top:not([hidden])) .mapkpi{display:none}
