@@ -195,10 +195,13 @@ function renderHint() {
     const bar = {
       bl: [["bl-undo", "↶ 上一點", n > 0 || (A.C.bl.lines || []).length > 0], ["bl-done", "完成這條線", n >= 2, "pri"], ["draw-end", "結束畫線", true]],
       path: [["path-undo", "↶ 上一點", n > 0], ["path-done", "完成這條", n >= 2, "pri"], ["draw-end", "結束", true]],
-      trace: [["trace-undo", "↶ 上一點", n > 0], ["trace-done", "完成描繪", n >= 3, "pri"], ["trace-cancel", "取消", true]]
+      trace: [["trace-undo", "↶ 上一點", n > 0], ["trace-done", "完成描繪", n >= 3, "pri"], ["trace-cancel", "取消", true]],
+      // 選取地界時：在地圖上直接設定，不必捲到下方
+      select: A.sels && A.sels.length && A.C.bl.mode === "auto" ? [["edge-road", `臨路（${A.sels.length} 段）`, true, "pri"], ["sel-clear", "清除選取", true]] : null
     }[A.mode];
     db.innerHTML = bar ? bar.map(([a, t2, en, c]) => `<button data-act="${a}" class="${c || ""}" ${en ? "" : "disabled"}>${t2}</button>`).join("") : "";
     db.hidden = !bar;
+    db.classList.toggle("top", A.mode === "select");   // 選取地界時放在地圖上方，不擋住要點的邊
   }
 }
 
@@ -259,7 +262,7 @@ function drawPlan() {
     s += `<text transform="translate(${pt(m)}) rotate(${a2.toFixed(1)})" font-size="${fs}" text-anchor="middle" fill="var(--red)" paint-order="stroke" stroke="var(--bg)" stroke-width="${px * 3}">${esc(b.label)}・${b.width} m</text>`;
   });
   // 選取的邊
-  if (A.sel && R && R.bedges) { const e = R.bedges.find(x => x.key === A.sel); if (e) s += `<line x1="${e.a[0]}" y1="${e.a[1]}" x2="${e.b[0]}" y2="${e.b[1]}" stroke="var(--blu)" stroke-width="${sw * 7}" stroke-opacity=".45" stroke-linecap="round"/>`; }
+  if (A.sels && A.sels.length && R && R.bedges) R.bedges.filter(x => A.sels.includes(x.key)).forEach(e => { s += `<line x1="${e.a[0]}" y1="${e.a[1]}" x2="${e.b[0]}" y2="${e.b[1]}" stroke="var(--blu)" stroke-width="${sw * 7}" stroke-opacity=".45" stroke-linecap="round"/>`; });
   // 手畫中的線
   if (C.bl.mode === "draw") (C.bl.lines || []).forEach((l, i) => { const P = linePts(l); if (P.length < 2) return; P.forEach(q => s += `<circle cx="${q[0]}" cy="${q[1]}" r="${px * 4}" fill="var(--red)"/>`); const k = Math.floor((P.length - 2) / 2), m = G.lerp(P[k], P[k + 1], .5); s += `<text x="${m[0]}" y="${m[1] - fs * .6}" font-size="${fs}" fill="var(--red)" text-anchor="middle" font-weight="700">${i + 1}${l.type === "road" ? " 退讓道路" : ""}</text>`; });
   if (A.cur && A.cur.length) {
@@ -356,8 +359,11 @@ function planClick(p, touch = false) {
     const px = A.vb[2] / ($("plan").clientWidth || 600);
     let best = null, bd = px * (touch ? 22 : 12);
     R.bedges.forEach(e => { const d = G.distSeg(p, e.a, e.b); if (d < bd) { bd = d; best = e; } });
-    A.sel = best ? best.key : null;
-    if (best) { A.tab = "bl"; if (C.bl.mode !== "auto") C.bl.mode = "auto"; renderCase(); } else drawPlan();
+    // 複選：點一下加入、再點一下取消；點空白處不清除（手機上誤觸也不會丟失選取）
+    if (!best) return;
+    A.sels = A.sels || [];
+    A.sels = A.sels.includes(best.key) ? A.sels.filter(k => k !== best.key) : [...A.sels, best.key];
+    A.tab = "bl"; if (C.bl.mode !== "auto") C.bl.mode = "auto"; renderCase();
     return;
   }
   const q = snapPt(p, touch);
@@ -439,7 +445,8 @@ function tabSite() {
 
 function tabBL() {
   const C = A.C, R = A.R;
-  const sel = A.sel && R && R.bedges ? R.bedges.find(e => e.key === A.sel) : null;
+  const sels = (A.sels || []).map(k => R && R.bedges ? R.bedges.find(e => e.key === k) : null).filter(Boolean);
+  const sel = sels.length === 1 ? sels[0] : null;
   const roadOf = key => (C.roads || []).findIndex(r => (r.edgeKeys || []).includes(key));
   const labels = C.cad ? [...new Set(C.cad.labels.map(l => l.t))].sort() : [];
   let h = msgs();
@@ -447,13 +454,18 @@ function tabBL() {
     <div class="seg"><button aria-pressed="${C.bl.mode === "auto"}" data-act="bl-mode" data-v="auto">依道路推估</button><button aria-pressed="${C.bl.mode === "draw"}" data-act="bl-mode" data-v="draw">手畫建築線</button></div>
     <p class="note">${C.bl.mode === "auto" ? "在地圖上點選臨路的地界，設定道路種類與寬度，系統依法規推估建築線（建築法第 48 條、各縣市建築管理自治條例）。" : "在地圖上依序點起點、轉折點、終點，可畫成折線，也可畫多條；每條線外側只影響它自己長度範圍內的土地。"}</p></div>`;
   if (C.bl.mode === "auto") {
-    if (sel) {
-      const ri = roadOf(sel.key);
-      h += `<div class="pop"><b>選取的地界</b>：${esc(sel.pno)} 第 ${sel.i + 1} 邊，長 ${f2(sel.len)} m
-        <div class="g2" style="margin-top:8px"><div><label>外側相鄰地號（系統判讀，可修改）</label><input list="lablist" data-f="edge.label" value="${esc(sel.label)}"><datalist id="lablist">${labels.map(l => `<option>${esc(l)}</option>`).join("")}</datalist></div>
-        <div style="align-self:end">${ri >= 0 ? `<button data-act="edge-unroad">這段不臨路</button>` : `<button class="pri" data-act="edge-road">這段臨路</button>`}</div></div>
-        <p class="note">同一個相鄰地號的其他邊會一起設定；個別邊可再取消。</p></div>`;
-    } else h += `<p class="msg mid">在地圖上點一下臨路的地界。</p>`;
+    if (sels.length) {
+      const inRoad = sels.filter(e => roadOf(e.key) >= 0).length, tot = sels.reduce((t, e) => t + e.len, 0);
+      h += `<div class="pop"><b>已選 ${sels.length} 段地界</b>，共長 ${f2(tot)} m
+        <div class="chips">${sels.map(e => `<span class="chip">${esc(e.pno)} 第 ${e.i + 1} 邊・${f2(e.len)} m${roadOf(e.key) >= 0 ? `・臨 ${esc(C.roads[roadOf(e.key)].label)}` : ""}<button data-act="sel-drop" data-k="${esc(e.key)}" aria-label="取消選取">×</button></span>`).join("")}</div>
+        ${sel ? `<div style="margin-top:8px"><label>外側相鄰地號（系統判讀，可修改）</label><input list="lablist" data-f="edge.label" value="${esc(sel.label)}"><datalist id="lablist">${labels.map(l => `<option>${esc(l)}</option>`).join("")}</datalist></div>` : ""}
+        <div class="seg" style="margin-top:10px">
+          <button class="pri" data-act="edge-road">${sels.length > 1 ? "這幾段臨同一條路" : "這段臨路"}</button>
+          ${(C.roads || []).map((r, k) => sels.every(e => roadOf(e.key) === k) ? "" : `<button data-act="edge-road" data-k="${k}">併入道路「${esc(r.label)}」</button>`).join("")}
+          ${inRoad ? `<button data-act="edge-unroad">${sels.length > 1 ? "這幾段" : "這段"}不臨路</button>` : ""}
+          <button data-act="sel-clear">清除選取</button></div>
+        <p class="note">在地圖上可以連續點選多段地界，再點一次取消。${sels.length === 1 ? "只選一段時，同一個相鄰地號的其他邊會一起設定。" : ""}</p></div>`;
+    } else h += `<p class="msg mid">在地圖上點選臨路的地界，可以一次點選好幾段。</p>`;
     (C.roads || []).forEach((rd, k) => {
       const info = R && R.roads ? R.roads[k] || {} : {};
       h += `<div class="card"><h3>道路：${esc(rd.label)}<span class="tag">相接 ${f2(info.frontage || 0)} m</span></h3>
@@ -746,7 +758,7 @@ document.addEventListener("click", async e => {
     case "go-settings": A.view = "settings"; render(); return;
     case "go-laws": A.view = "laws"; await loadLaws(); render(); return;
     case "new-blank": openCase(newCase(S)); return;
-    case "open": { const c = store.get(b.dataset.id); if (c) { A.tab = "site"; A.mode = "select"; A.cur = null; A.sel = null; A.lookupMsg = null; openCase(c); } return; }
+    case "open": { const c = store.get(b.dataset.id); if (c) { A.tab = "site"; A.mode = "select"; A.cur = null; A.sels = []; A.lookupMsg = null; openCase(c); } return; }
     case "dup": { const c = store.get(b.dataset.id); if (c) { const d = JSON.parse(JSON.stringify(c)); d.id = newCase(S).id; d.name += "（複製）"; store.save(d); renderList(); } return; }
     case "del": if (confirmDel(b)) { store.remove(b.dataset.id); renderList(); } return;
     case "export": { const blob = new Blob([JSON.stringify(store.exportAll(), null, 1)], { type: "application/json" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `建築評估備份-${new Date().toISOString().slice(0, 10)}.json`; a.click(); return; }
@@ -771,16 +783,25 @@ document.addEventListener("click", async e => {
     case "bl-mode": C.bl.mode = b.dataset.v; A.mode = b.dataset.v === "draw" ? "bl" : "select"; if (A.mode === "bl") bigForDraw(); A.cur = b.dataset.v === "draw" ? [] : null; changed(true); return;
     case "mode": A.mode = b.dataset.v; A.cur = []; bigForDraw(); renderCase(); return;
     case "edge-road": {
-      const e = A.R.bedges.find(x => x.key === A.sel); if (!e) return;
-      let rd = C.roads.find(r => r.label === e.label);
-      const same = A.R.bedges.filter(x => x.label === e.label && x.label !== "?").map(x => x.key);
-      if (!rd) { rd = { label: e.label, type: C.site.zoneType === "nonurban" ? "nonurban" : "plan", width: 6, setback: 0, exits: 1, edgeKeys: [] }; C.roads.push(rd); }
-      rd.edgeKeys = [...new Set([...rd.edgeKeys, ...(same.length ? same : [e.key])])];
+      const es = (A.sels || []).map(k => A.R.bedges.find(x => x.key === k)).filter(Boolean); if (!es.length) return;
+      const e = es[0];
+      // 指定併入的道路；否則找相同地號的道路，沒有就新增一條
+      let rd = b.dataset.k != null ? C.roads[+b.dataset.k] : null;
+      if (!rd) {
+        const cnt = {}; es.forEach(x => { if (x.label !== "?") cnt[x.label] = (cnt[x.label] || 0) + x.len; });
+        const lab = Object.keys(cnt).sort((a, b2) => cnt[b2] - cnt[a])[0] || e.label;
+        rd = C.roads.find(r => r.label === lab);
+        if (!rd) { rd = { label: lab, type: C.site.zoneType === "nonurban" ? "nonurban" : "plan", width: 6, setback: 0, exits: 1, edgeKeys: [] }; C.roads.push(rd); }
+      }
+      const same = es.length === 1 ? A.R.bedges.filter(x => x.label === e.label && x.label !== "?").map(x => x.key) : [];
+      rd.edgeKeys = [...new Set([...rd.edgeKeys, ...(same.length ? same : es.map(x => x.key))])];
       C.roads.forEach(r => { if (r !== rd) r.edgeKeys = r.edgeKeys.filter(k => !rd.edgeKeys.includes(k)); });
       C.roads = C.roads.filter(r => r.edgeKeys.length);
       changed(true); return;
     }
-    case "edge-unroad": C.roads.forEach(r => r.edgeKeys = r.edgeKeys.filter(k => k !== A.sel)); C.roads = C.roads.filter(r => r.edgeKeys.length); changed(true); return;
+    case "edge-unroad": C.roads.forEach(r => r.edgeKeys = r.edgeKeys.filter(k => !(A.sels || []).includes(k))); C.roads = C.roads.filter(r => r.edgeKeys.length); changed(true); return;
+    case "sel-drop": A.sels = (A.sels || []).filter(k => k !== b.dataset.k); renderCase(); return;
+    case "sel-clear": A.sels = []; renderCase(); return;
     case "road-set": C.roads[+b.dataset.k][b.dataset.f] = b.dataset.v; changed(true); return;
     case "road-del": C.roads.splice(+b.dataset.k, 1); changed(true); return;
     case "bl-done": finishBL(); return;
@@ -834,7 +855,7 @@ function applyField(t, f) {
   else if (f.startsWith("road.")) C.roads[k][f.slice(5)] = f === "road.exits" ? +v : v;
   else if (f.startsWith("fin.")) { const it = C.finance.items[i]; it[f.slice(4)] = v; if (f === "fin.method" && v === "pct" && !it.of) it.of = (C.finance.items.find(x => x.method !== "pct") || {}).id; }
   else if (f === "edge.label") {
-    const e = A.R.bedges.find(x => x.key === A.sel); if (!e) return;
+    const e = A.R.bedges.find(x => x.key === (A.sels || [])[0]); if (!e || A.sels.length !== 1) return;
     const p = C.parcels.find(q => q.no === e.pno); if (p) { p.edgeLabels = p.edgeLabels || []; p.edgeLabels[e.i] = String(v); }
   }
   else if (f === "layout.pw") C.layout.pw = +v || 0;
