@@ -479,6 +479,54 @@ function layD(ctx, o, g, W, pathsIn) {
   return { units, polys, paths, pathInfo };
 }
 
+// ---------- 手畫通路微調 ----------
+// 通路整體方向（起點→終點）的法線，平移用
+export function pathNormal(pp) { const u = G.sub(pp[pp.length - 1], pp[0]), L = Math.hypot(...u) || 1; return [-u[1] / L, u[0] / L]; }
+// 把通路平移 d 公尺（沿法線），原本接在建築線或其他通路上的端點，沿第一（最後）段的方向延伸或縮短，重新接回去
+export function shiftPath(pp, d, anchorSegs) {
+  const n = pathNormal(pp), q = pp.map(p => G.add(p, G.mul(n, d)));
+  const snap = (p, toward) => {
+    const u = G.sub(p, toward), L = Math.hypot(...u); if (L < 1e-9) return p;
+    const dir = G.mul(u, 1 / L); let best = null, bd = Infinity;
+    for (const [a, b] of anchorSegs) {
+      const e = G.sub(b, a), den = dir[0] * e[1] - dir[1] * e[0]; if (Math.abs(den) < 1e-9) continue;
+      const w = G.sub(a, toward), t = (w[0] * e[1] - w[1] * e[0]) / den, s2 = (w[0] * dir[1] - w[1] * dir[0]) / den;
+      const el = Math.hypot(...e), ext = 1 / el;                 // 線段兩端各容許延伸 1 m
+      if (t > 0 && s2 >= -ext && s2 <= 1 + ext && Math.abs(t - L) < Math.abs(bd - L)) { bd = t; best = G.add(toward, G.mul(dir, t)); }
+    }
+    return best && Math.abs(bd - L) < 8 ? best : p;
+  };
+  const near = (p, tol) => anchorSegs.some(([a, b]) => G.distSeg(p, a, b) < tol);
+  if (near(pp[0], 1.2)) q[0] = snap(q[0], q[1]);
+  if (near(pp[pp.length - 1], 1.2)) q[q.length - 1] = snap(q[q.length - 1], q[q.length - 2]);
+  return q;
+}
+// 手畫通路接得上的線：建築線各段，及其他通路
+export function pathAnchors(R, paths, k) {
+  const segs = [];
+  (R.bls || []).forEach(bl => (bl.segs || [bl.f]).forEach(f => { const sb = bl.segs ? 0 : bl.sb; segs.push([f.at(0, sb), f.at(f.len, sb)]); }));
+  paths.forEach((pp, j) => { if (j !== k) for (let i = 0; i + 1 < pp.length; i++) segs.push([pp[i], pp[i + 1]]); });
+  return segs;
+}
+// 自動微調：每條通路沿法線前後移動（先 0.5 m 再 0.1 m），找戶數最多、移動最少的位置；全部建築線、面寬等設定不變
+export function optimizePaths(C, S, range = 3) {
+  const paths = (C.layout.paths || []).map(pp => pp.map(p => p.slice()));
+  const score = ps => { const R = compute({ ...C, layout: { ...C.layout, paths: ps } }, S); return { n: R.n, bad: R.checks.filter(c => c.ok === false).length, R }; };
+  const base = score(paths); let cur = base, moved = paths.map(() => 0);
+  const better = (a, b, da, db) => a.n !== b.n ? a.n > b.n : a.bad !== b.bad ? a.bad < b.bad : Math.abs(da) < Math.abs(db) - 1e-9;
+  for (let pass = 0; pass < 2; pass++) {
+    for (let k = 0; k < paths.length; k++) {
+      const orig = paths[k], anchors = pathAnchors(cur.R, paths, k);
+      let best = { s: cur, d: 0, pp: orig };
+      const tryD = d => { const pp = shiftPath(orig, d, anchors); const ps = paths.slice(); ps[k] = pp; const sc = score(ps); if (better(sc, best.s, moved[k] + d, moved[k] + best.d)) best = { s: sc, d, pp }; };
+      for (let d = -range; d <= range + 1e-9; d += 0.5) if (Math.abs(d) > 1e-9) tryD(+d.toFixed(2));
+      const c0 = best.d; for (let d = c0 - 0.4; d <= c0 + 0.4 + 1e-9; d += 0.1) if (Math.abs(d - c0) > 1e-9 && Math.abs(d) > 1e-9) tryD(+d.toFixed(2));
+      if (best.d) { paths[k] = best.pp; moved[k] += best.d; cur = best.s; }
+    }
+  }
+  return { paths, before: base.n, after: cur.n, moved };
+}
+
 // 指定戶數：找出排得下 N 戶的最大面寬
 function byCount(pickMode, W, N, S) {
   let best = null;

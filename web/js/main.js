@@ -1,6 +1,6 @@
 // 建築初期評估系統 — 畫面
 import * as G from "./geom.js";
-import { compute, newCase, PARK, PLAN, ROLE, optionCombos, optionRow, rankOptions, linePts } from "./engine.js";
+import { compute, newCase, PARK, PLAN, ROLE, optionCombos, optionRow, rankOptions, linePts, optimizePaths } from "./engine.js";
 import { parseCadastralPdf, edgeNeighbors, renderPageImage } from "./cadastral.js";
 import { store } from "./store.js";
 import { DEFAULT_SETTINGS } from "./settings.js";
@@ -502,7 +502,10 @@ function tabLay() {
     <div class="row"><label>配置方式</label><div class="seg">${Object.entries(PLAN).map(([k, t]) => `<button aria-pressed="${L.plan === k}" data-act="set" data-f="layout.plan" data-v="${k}">${t}</button>`).join("")}</div><span></span></div>
     ${L.plan === "D" ? `<div class="pop"><b>手畫私設通路</b>：依序點通路中心線（起點在建築線上，或接在另一條通路上），可轉折、可畫多條。
       <div class="seg" style="margin-top:8px"><button aria-pressed="${A.mode === "path"}" data-act="path-new">新增一條通路</button><button data-act="path-done" ${A.mode === "path" && A.cur && A.cur.length >= 2 ? "" : "disabled"}>完成這條</button><button data-act="path-undo">取消上一點</button><button class="warn" data-act="path-clear">清除通路</button></div>
-      <table style="margin-top:6px"><tbody>${(L.paths || []).map((pp, i) => { const pi = (R && R.pathInfo || [])[i] || {}; return `<tr><td><b>通路 ${i + 1}</b></td><td class="n">${f2(pi.len)} m</td><td>${pi.conn ? `<span class="ok">接${esc(pi.conn)}</span>` : `<span class="ng">未連接</span>`}</td><td><button class="warn" data-act="path-del" data-i="${i}">刪除</button></td></tr>`; }).join("")}</tbody></table></div>` : ""}
+      <table style="margin-top:6px"><tbody>${(L.paths || []).map((pp, i) => { const pi = (R && R.pathInfo || [])[i] || {};
+        return `<tr><td><b>通路 ${i + 1}</b></td><td class="n">${f2(pi.len)} m</td><td>${pi.conn ? `<span class="ok">接${esc(pi.conn)}</span>` : `<span class="ng">未連接</span>`}</td><td><button class="warn" data-act="path-del" data-i="${i}">刪除</button></td></tr>`; }).join("")}</tbody></table>
+      ${(L.paths || []).length ? `<button class="pri" data-act="path-opt" style="margin-top:8px">自動微調通路位置（找戶數最多）</button>
+      <p class="note">手畫的位置差幾十公分，就可能少排一整排。「自動微調」會把每條通路前後各試 3 m，找戶數最多、移動最少的位置；起點會沿通路方向重新接回建築線（或另一條通路）。</p>` : ""}</div>` : ""}
     <div class="row"><label>分戶方式</label><div class="seg"><button aria-pressed="${L.unitMode !== "count"}" data-act="set" data-f="layout.unitMode" data-v="width">指定面寬</button><button aria-pressed="${L.unitMode === "count"}" data-act="set" data-f="layout.unitMode" data-v="count">指定戶數</button></div><span></span></div>
     ${L.unitMode === "count" ? `<div class="row"><label>戶數</label><input type="number" min="1" data-f="layout.count" value="${esc(L.count)}"><output data-live="countW"></output></div>` : `<div class="row"><label>每戶面寬</label><input type="range" min="${S.unit.wMin}" max="${S.unit.wMax}" step="0.1" data-f="layout.w" value="${L.w}"><output data-live="w"></output></div>`}
     <div class="row"><label>每戶建築面積</label><input type="range" min="28" max="80" step="1" data-f="layout.foot" value="${L.foot}"><output data-live="foot"></output></div>
@@ -815,6 +818,15 @@ document.addEventListener("click", async e => {
     case "path-undo": if (A.cur && A.cur.length) A.cur.pop(); else if (A.cur) { A.cur = null; A.mode = "select"; } else C.layout.paths.pop(); changed(true); return;
     case "path-clear": C.layout.paths = []; A.cur = A.mode === "path" ? [] : null; changed(true); return;
     case "path-del": C.layout.paths.splice(+b.dataset.i, 1); changed(true); return;
+    case "path-opt": {
+      b.disabled = true; b.textContent = "計算中…";
+      setTimeout(() => {
+        const r = optimizePaths(C, S);
+        if (r.after > r.before) { C.layout.paths = r.paths; changed(true); toast(`通路微調後由 ${r.before} 戶增加到 ${r.after} 戶（${r.moved.map((d, i) => d ? `通路 ${i + 1} 移 ${f2(Math.abs(d))} m` : "").filter(Boolean).join("、")}）`); }
+        else { renderCase(); toast(`目前位置已是最多戶數（${r.before} 戶），不需要移動`); }
+      }, 30);
+      return;
+    }
     case "opts": await runOptions(); return;
     case "opt-apply": { const o = A.opts[+b.dataset.i]; Object.assign(C.layout, { park: o.park, w: o.w, floors: o.floors, unitMode: "width", plan: o.plan === "A" || o.plan === "B" ? o.plan : C.layout.plan }); changed(true); toast("已套用方案"); return; }
     case "fin-add": C.finance.items.push({ id: "i" + Date.now().toString(36), name: "新項目", method: "fixed", amount: 0 }); changed(true); return;

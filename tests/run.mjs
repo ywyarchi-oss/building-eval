@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import * as G from "../web/js/geom.js";
-import { compute, newCase } from "../web/js/engine.js";
+import { compute, newCase, optimizePaths, shiftPath, pathAnchors } from "../web/js/engine.js";
 import { edgeNeighbors } from "../web/js/cadastral.js";
 import { DEFAULT_SETTINGS } from "../web/js/settings.js";
 import { pick, roadOf } from "../web/js/market.js";
@@ -210,6 +210,22 @@ console.log("袋地＋手畫建築線（稻香段 555-8 臨 606）");
   C2.bl = { mode: "draw", lines: [{ pts: line, flip: false, type: "setback" }] };
   const R2 = compute(C2, S);
   ok("兩宗都設主基地而排不出時，提示把狹長的 555-8 改成通路地", R2.n === 0 && R2.msgs.some(m => m.t.includes("555-8 是狹長土地")));
+}
+
+console.log("手畫通路平移與自動微調");
+{
+  const C = newCase(S);
+  C.parcels = [{ no: "1", poly: [[0, 0], [32, 0], [32, 64], [0, 64]], role: "base", edgeLabels: ["a", "b", "c", "d"] }];
+  Object.assign(C.site, { bc: 60, far: 240 });
+  C.bl = { mode: "draw", lines: [{ pts: [[32, 0], [32, 64]], flip: false, type: "setback" }] };
+  Object.assign(C.layout, { plan: "D", anchor: "front", park: "auto", w: 5.5, floors: 4, allLines: 1, paths: [[[32, 16], [0.5, 16]], [[32, 48], [0.5, 48]]] });
+  const n0 = compute(C, S).n, r = optimizePaths(C, S);
+  ok("自動微調：戶數增加（手畫位置差一點就少一排）", r.before === n0 && r.after > r.before, `${r.before} → ${r.after}`);
+  C.layout.paths = r.paths; const R = compute(C, S);
+  ok("微調後通路仍接在建築線上", R.n === r.after && R.pathInfo.every(p => p.conn === "建築線"));
+  const C2 = JSON.parse(JSON.stringify(C)); C2.bl.lines = [{ pts: [[30, 0], [34, 64]], flip: false, type: "setback" }]; C2.layout.paths = [[[31, 16], [0.5, 16]]];
+  const q = shiftPath(C2.layout.paths[0], 3, pathAnchors(compute(C2, S), C2.layout.paths, 0));
+  ok("斜的建築線：平移後起點沿通路方向重新接回建築線", Math.abs(q[0][0] - (30 + 4 * q[0][1] / 64)) < 1e-6 && Math.abs(Math.abs(q[0][1] - 16) - 3) < 1e-6, JSON.stringify(q));
 }
 
 // 選擇性：直接讀 PDF
