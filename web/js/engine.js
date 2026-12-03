@@ -69,7 +69,9 @@ export function compute(C, S, over = {}) {
       // 每一組「方向相近的連續段」是一條排戶基準線
       P.frames.forEach((f, r) => {
         const multi = P.frames.length > 1, segs = P.segs.slice(f.run[0], f.run[1] + 1);
-        bls.push({ key: multi ? `L${k}-${r + 1}` : `L${k}`, f, sb: 0, t0: 0, frontage: f.frontage, onBuild: true, drawn: true, idx: k, segs,
+        // 手畫建築線是否貼著主基地（只貼著通路地時，主基地視為袋地，經通路地連接）
+        let onB = 0; segs.forEach(g2 => { for (let j = 0; j < 40; j++) { const q = g2.at(g2.len * (j + .5) / 40, 0); if (buildR.inside(G.add(q, G.mul(g2.n, .3)))) onB += g2.len / 40; } });
+        bls.push({ key: multi ? `L${k}-${r + 1}` : `L${k}`, f, sb: 0, t0: 0, frontage: f.frontage, onBuild: onB >= 2 || !access.length, drawn: true, idx: k, segs,
           pts: [segs[0].e0, ...segs.map(g => g.e1)],
           label: `建築線 ${k + 1}${multi ? `（第 ${f.run[0] + 1}${f.run[1] > f.run[0] ? `～${f.run[1] + 1}` : ""} 段）` : P.segs.length > 1 ? `（${P.segs.length} 段合成）` : ""}` });
       });
@@ -147,6 +149,11 @@ export function compute(C, S, over = {}) {
   }
   R.W = (res.plan === "B" || res.plan === "D" || pocket) ? W : 0;
   R.Wreq = Wreq; R.L = L; R.res = res; R.units = res.units || [];
+  // 排不出戶時：若主基地中有狹長土地（平均寬 < 8 m、長度 > 寬的 4 倍），多半是通往道路的通路地，提示改設用途
+  if (main && !R.units.length && build.length > 1) {
+    const narrow = build.filter(p => { let L = 0; p.poly.forEach(a => p.poly.forEach(b => { L = Math.max(L, G.dist(a, b)); })); const w = G.area(p.poly) / L; return w < 8 && L > 4 * w; });
+    narrow.forEach(p => R.msgs.push({ lv: "mid", t: `${p.no} 是狹長土地（平均寬約 ${(G.area(p.poly) / Math.max(...p.poly.flatMap(a => p.poly.map(b => G.dist(a, b))))).toFixed(1)} m），看起來是通往道路的通路。請到「基地」頁把 ${p.no} 的用途改成「購買作私設通路」或「承租作通路」，系統會沿它拉通路並計算需從主基地讓出的寬度；或在「配置」改用「手畫通路」。` }));
+  }
   if (res.paths) R.pathInfo = res.pathInfo;
   // 通路區域
   if (pocket) zones.push(...pocket.zones(W));
