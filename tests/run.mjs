@@ -177,6 +177,26 @@ console.log("匯出評估資料（JSON）");
   ok("結論欄保留空白", J.conclusion === null && J.disclaimer.length > 0);
 }
 
+console.log("沿全部建築線排戶（和中段 131、130-13）");
+{
+  const C = caseFrom(fx("hezhong-131"));
+  Object.assign(C.site, { bc: 60, far: 200 });
+  const pts = [[42.84, 31.73], [28.25, 42.55], [26.3, 45.0], [25.91, 47.2], [27.26, 50.92], [47.48, 75.11], [50.55, 78.78]];
+  C.bl = { mode: "draw", lines: [{ pts, flip: false, type: "setback" }] };
+  const run = o => { Object.assign(C.layout, o); return compute(C, S); };
+  const A0 = run({ allLines: 0, plan: "A", park: "in1", anchor: "front", w: 5.1, floors: 3 });
+  const A1 = run({ allLines: 1 });
+  ok("面積 131＝803.99、130-13＝359.34", near(G.area(C.parcels.find(p => p.no === "131").poly), 803.99, 1) && near(G.area(C.parcels.find(p => p.no === "130-13").poly), 359.34, .5));
+  ok("只有主要臨路：沿長邊排 7 戶", A0.n === 7 && !A0.res.extra, A0.n);
+  ok("全部建築線：另一條建築線再排 3 戶（共 10 戶）", A1.n === 10 && A1.res.extra === 3, `${A1.n} ${A1.res.extra}`);
+  const all = A1.units.map(u => G.shrink(u.c));
+  ok("補排的戶彼此不重疊、都在基地內", all.every((q, i) => all.every((r, j) => i === j || !G.overlap(q, r))));
+  const Ry = run({ anchor: "rear", park: "two", w: 5.6, floors: 4, yardMax: 8 });
+  ok("前院最大深度 8 m：每戶前院 ≤ 8 m，且其他建築線也能排", Ry.units.every(u => u.yard <= 8 + 1e-6) && Ry.res.extra >= 1, `${Ry.n} ${Ry.res.extra}`);
+  const Rn = run({ yardMax: 0 });
+  ok("前院不限時，建物退到後側地界（前院可大於 8 m）", Rn.units.some(u => u.yard > 8));
+}
+
 // 選擇性：直接讀 PDF
 const pdfDir = path.join(DIR, "pdf");
 const pdfjsPath = process.env.PDFJS || ["node_modules/pdfjs-dist/legacy/build/pdf.mjs", "/opt/npm-tools/node_modules/pdfjs-dist/legacy/build/pdf.mjs"].map(p => path.resolve(p)).find(p => fs.existsSync(p));

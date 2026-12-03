@@ -40,13 +40,33 @@ function recompute() { A.R = A.C ? compute(A.C, S) : null; }
 // ---------- 頂列 ----------
 function renderTop() {
   const unread = lawUnread();
-  $("top").innerHTML = `<h1>建築初期評估</h1>
-    <div class="case">${A.view === "case" ? `<input id="caseName" aria-label="案件名稱" value="${esc(A.C.name)}">` : ""}</div>
-    ${A.view === "case" ? `<button class="pri" data-act="export-json" title="產出交給簡報系統的評估資料">匯出評估資料（JSON）</button>` : ""}
+  const inCase = A.view === "case" && A.C;
+  document.body.classList.toggle("incase", !!inCase);
+  $("top").innerHTML = `${A.view !== "list" ? `<button class="back" data-act="go-list" aria-label="回案件列表">‹</button>` : ""}
+    <h1 class="${inCase ? "desk" : ""}">建築初期評估</h1>
+    <div class="case">${inCase ? `<input id="caseName" aria-label="案件名稱" value="${esc(A.C.name)}">` : ""}</div>
+    <div class="desk topbtns">
+      ${inCase ? `<button class="pri" data-act="export-json" title="產出交給簡報系統的評估資料">匯出評估資料（JSON）</button>` : ""}
+      <button data-act="go-list">案件列表</button>
+      <button data-act="go-laws">法規通知${unread ? `<span class="badge">${unread}</span>` : ""}</button>
+      <button data-act="go-settings">設定</button>
+    </div>
+    <button class="mob more" data-act="menu" aria-label="選單" aria-expanded="false">⋯${unread ? `<span class="dot"></span>` : ""}</button>`;
+}
+function openMenu() {
+  const unread = lawUnread(), inCase = A.view === "case" && A.C;
+  closeMenu();
+  const d = document.createElement("div"); d.className = "sheet-wrap"; d.id = "menu";
+  d.innerHTML = `<div class="sheet" role="dialog" aria-label="選單">
+    ${inCase ? `<button class="pri" data-act="export-json">匯出評估資料（JSON）</button>` : ""}
     <button data-act="go-list">案件列表</button>
     <button data-act="go-laws">法規通知${unread ? `<span class="badge">${unread}</span>` : ""}</button>
-    <button data-act="go-settings">設定</button>`;
+    <button data-act="go-settings">設定</button>
+    <button data-act="menu-close" class="ghost">關閉</button></div>`;
+  d.addEventListener("click", e => { if (e.target === d) closeMenu(); });
+  document.body.appendChild(d);
 }
+function closeMenu() { const m = $("menu"); if (m) m.remove(); }
 
 // ---------- 案件列表 ----------
 function renderList() {
@@ -115,14 +135,20 @@ function renderCase() {
   $("app").innerHTML = `
     <div class="kpis" id="kpis"></div>
     <div class="main">
-      <div class="planbox">
-        <div class="planbar"><span class="hint" id="hint"></span>
-          <button data-act="zoom-in" aria-label="放大">＋</button><button data-act="zoom-out" aria-label="縮小">－</button><button data-act="zoom-fit">全圖</button></div>
+      <div class="planbox${A.big ? " big" : ""}" id="planbox">
         <svg id="plan" role="img" aria-label="基地配置圖"></svg>
-        <div class="legend"><span><i style="background:var(--red)"></i>推估建築線</span><span><i style="border:2px solid var(--grn)"></i>基地地界</span><span><i style="background:color-mix(in srgb,var(--yel) 65%,transparent)"></i>道路退讓／私設通路</span><span><i style="background:repeating-linear-gradient(45deg,var(--yel) 0 2px,transparent 2px 5px);border:1px solid var(--yel)"></i>退縮建築</span><span><i style="background:color-mix(in srgb,var(--blu) 25%,transparent);border:1px solid var(--blu)"></i>透天建物</span><span><i style="border:1px dashed var(--seg)"></i>車位</span><span><i style="background:color-mix(in srgb,var(--grn) 22%,transparent)"></i>後側退距／前院</span></div>
+        <div class="mapkpi" id="mapkpi" aria-live="polite"></div>
+        <div class="maphint" id="hint"></div>
+        <div class="mapctl">
+          <button data-act="zoom-in" aria-label="放大">＋</button><button data-act="zoom-out" aria-label="縮小">－</button><button data-act="zoom-fit" aria-label="全圖">⤢</button>
+          <button class="mob" data-act="map-size" aria-label="${A.big ? "縮小地圖" : "放大地圖"}">${A.big ? "▴" : "▾"}</button>
+          <button data-act="legend" aria-label="圖例" aria-pressed="${!!A.legend}">ⓘ</button></div>
+        <div class="drawbar" id="drawbar"></div>
+        <svg id="loupe" class="loupe" hidden aria-hidden="true"></svg>
+        <div class="legend${A.legend ? " show" : ""}"><span><i style="background:var(--red)"></i>推估建築線</span><span><i style="border:2px solid var(--grn)"></i>基地地界</span><span><i style="background:color-mix(in srgb,var(--yel) 65%,transparent)"></i>道路退讓／私設通路</span><span><i style="background:repeating-linear-gradient(45deg,var(--yel) 0 2px,transparent 2px 5px);border:1px solid var(--yel)"></i>退縮建築</span><span><i style="background:color-mix(in srgb,var(--blu) 25%,transparent);border:1px solid var(--blu)"></i>透天建物</span><span><i style="border:1px dashed var(--seg)"></i>車位</span><span><i style="background:color-mix(in srgb,var(--grn) 22%,transparent)"></i>後側退距／前院</span></div>
       </div>
       <div>
-        <div class="tabs" role="tablist">${[["site", "基地"], ["bl", "建築線"], ["lay", "配置"], ["law", "法規"], ["fin", "財務"], ["mkt", "行情"], ["aer", "航照"]].map(([k, t]) => `<button role="tab" aria-selected="${A.tab === k}" data-act="tab" data-tab="${k}">${t}</button>`).join("")}</div>
+        <div class="tabs" role="tablist" aria-label="分頁">${[["site", "基地"], ["bl", "建築線"], ["lay", "配置"], ["law", "法規"], ["fin", "財務"], ["mkt", "行情"], ["aer", "航照"]].map(([k, t]) => `<button role="tab" aria-selected="${A.tab === k}" data-act="tab" data-tab="${k}">${t}</button>`).join("")}</div>
         <div id="panel"></div>
       </div>
     </div>`;
@@ -149,18 +175,31 @@ function renderKpis() {
     [R.ok && R.n ? `${f0(mid)} 萬` : "—", "預估利潤（中位）", R.ok && R.n && mid < 0]
   ];
   $("kpis").innerHTML = k.map(x => `<div class="kpi${x[2] ? " warn" : ""}"><b>${x[0]}</b><span>${x[1]}</span></div>`).join("");
+  const mk = $("mapkpi");
+  if (mk) mk.innerHTML = `<span class="${k[0][2] ? "warn" : ""}"><b>${k[0][0]}</b></span><span class="${k[3][2] ? "warn" : ""}">法規不符 <b>${k[3][0]}</b></span><span class="${k[4][2] ? "warn" : ""}">利潤 <b>${k[4][0]}</b></span>`;
 }
 function renderHint() {
   const h = $("hint"); if (!h) return;
   const n = A.cur ? A.cur.length : 0;
   const t = {
-    select: "點地界的邊可設定臨路；拖曳可移動圖面",
+    select: "點地界的邊可設定臨路；拖曳移動、兩指縮放",
     trace: `描繪基地：依序點基地角點（已點 ${n} 點），完成後到「基地」頁按「完成描繪」`,
-    bl: n < 2 ? `手畫建築線：依序點起點、轉折點、終點（已點 ${n} 點）` : `手畫建築線：已點 ${n} 點。繼續點轉折點；完成請按「完成這條線」、再點一次最後一點，或按 Enter`,
+    bl: n < 2 ? `畫建築線：依序點起點、轉折點、終點（已點 ${n} 點）。手指按住可移動放大鏡，放開才下點` : `已點 ${n} 點。繼續點轉折點，或按「完成這條線」`,
     path: `手畫通路：依序點中心線（已點 ${n} 點），完成後按「完成這條」`
   }[A.mode];
   h.textContent = t || "";
+  h.hidden = !t || (A.mode === "select" && matchMedia("(max-width:760px)").matches);
   $("plan").classList.toggle("drawing", A.mode !== "select");
+  const db = $("drawbar");
+  if (db) {
+    const bar = {
+      bl: [["bl-undo", "↶ 上一點", n > 0 || (A.C.bl.lines || []).length > 0], ["bl-done", "完成這條線", n >= 2, "pri"], ["draw-end", "結束畫線", true]],
+      path: [["path-undo", "↶ 上一點", n > 0], ["path-done", "完成這條", n >= 2, "pri"], ["draw-end", "結束", true]],
+      trace: [["trace-undo", "↶ 上一點", n > 0], ["trace-done", "完成描繪", n >= 3, "pri"], ["trace-cancel", "取消", true]]
+    }[A.mode];
+    db.innerHTML = bar ? bar.map(([a, t2, en, c]) => `<button data-act="${a}" class="${c || ""}" ${en ? "" : "disabled"}>${t2}</button>`).join("") : "";
+    db.hidden = !bar;
+  }
 }
 
 // ---------- 平面圖 ----------
@@ -236,27 +275,71 @@ function drawPlan() {
 
 function bindPlan() {
   const svg = $("plan"); if (!svg) return;
-  let down = null;
-  const toM = e => { const m = svg.getScreenCTM(); if (!m) return null; const q = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse()); return [q.x, q.y]; };
-  svg.addEventListener("pointerdown", e => { down = { x: e.clientX, y: e.clientY, vb: A.vb.slice(), moved: false }; svg.setPointerCapture(e.pointerId); });
+  const pts = new Map();   // 目前按著的手指／滑鼠
+  let g = null;            // 手勢狀態
+  const toM = (x, y) => { const m = svg.getScreenCTM(); if (!m) return null; const q = new DOMPoint(x, y).matrixTransform(m.inverse()); return [q.x, q.y]; };
+  const drawing = () => A.mode !== "select";
+  const two = () => { const [a, b] = [...pts.values()]; return { cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) }; };
+  svg.addEventListener("pointerdown", e => {
+    svg.setPointerCapture(e.pointerId);
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 2) { hideLoupe(); const t = two(); g = { kind: "pinch", vb: A.vb.slice(), ...t, c: toM(t.cx, t.cy) }; return; }
+    if (pts.size > 2) return;
+    g = { kind: "one", x: e.clientX, y: e.clientY, vb: A.vb.slice(), moved: false, touch: e.pointerType !== "mouse" };
+    // 觸控畫圖：按住先顯示放大鏡與吸附點，放開才下點
+    if (g.touch && drawing()) showLoupe(toM(e.clientX, e.clientY), true, e);
+  });
   svg.addEventListener("pointermove", e => {
-    if (!down) return;
-    const dx = e.clientX - down.x, dy = e.clientY - down.y;
-    if (!down.moved && Math.hypot(dx, dy) < 6) return;
-    down.moved = true;
+    if (!pts.has(e.pointerId) || !g) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const k = A.vb[2] / svg.clientWidth;
-    A.vb = [down.vb[0] - dx * k, down.vb[1] - dy * k, A.vb[2], A.vb[3]];
+    if (g.kind === "pinch" && pts.size === 2) {
+      const t = two(), s2 = g.d / Math.max(t.d, 1);
+      const w = g.vb[2] * s2, h = g.vb[3] * s2, k0 = g.vb[2] / svg.clientWidth;
+      // 兩指中點下的那一點保持不動，並跟著兩指平移
+      const r = svg.getBoundingClientRect(), fx = (t.cx - r.left) / r.width, fy = (t.cy - r.top) / r.height;
+      A.vb = [g.c[0] - fx * w, g.c[1] - fy * h, w, h]; void k0;
+      svg.setAttribute("viewBox", A.vb.join(" ")); g.moved = true; return;
+    }
+    if (g.kind !== "one") return;
+    const dx = e.clientX - g.x, dy = e.clientY - g.y;
+    if (g.touch && drawing()) { showLoupe(toM(e.clientX, e.clientY), true, e); return; }   // 觸控畫圖時單指不平移
+    if (!g.moved && Math.hypot(dx, dy) < 6) return;
+    g.moved = true;
+    A.vb = [g.vb[0] - dx * k, g.vb[1] - dy * k, A.vb[2], A.vb[3]];
     svg.setAttribute("viewBox", A.vb.join(" "));
   });
-  svg.addEventListener("pointerup", e => { const d = down; down = null; if (d && d.moved) { drawPlan(); return; } const p = toM(e); if (p) planClick(p); });
-  svg.addEventListener("wheel", e => { e.preventDefault(); const p = toM(e); if (p) zoom(e.deltaY > 0 ? 1.2 : 1 / 1.2, p); }, { passive: false });
+  const up = e => {
+    const had = pts.has(e.pointerId); pts.delete(e.pointerId);
+    if (!had || !g) return;
+    if (g.kind === "pinch") { if (pts.size === 0) { g = null; drawPlan(); } else g = { kind: "done" }; return; }
+    if (g.kind === "done") { if (!pts.size) g = null; return; }
+    const d = g; g = null; hideLoupe();
+    if (e.type === "pointercancel") { drawPlan(); return; }
+    if (d.moved) { drawPlan(); return; }
+    const p = toM(e.clientX, e.clientY); if (p) planClick(p, d.touch);
+  };
+  svg.addEventListener("pointerup", up); svg.addEventListener("pointercancel", up);
+  svg.addEventListener("wheel", e => { e.preventDefault(); const p = toM(e.clientX, e.clientY); if (p) zoom(e.deltaY > 0 ? 1.2 : 1 / 1.2, p); }, { passive: false });
 }
+// 放大鏡：手指會擋住下點的位置，在地圖左上角放大顯示，十字為實際會下的點（已吸附）
+function showLoupe(p, touch, e) {
+  const L = $("loupe"), svg = $("plan"); if (!L || !p) return;
+  if (e) { const r = svg.getBoundingClientRect(); L.classList.toggle("r", e.clientX - r.left < r.width * .55 && e.clientY - r.top < r.height * .5); }   // 手指在左上時放大鏡移到右邊
+  const q = snapPt(p, touch), r = A.vb[2] / 7;
+  L.setAttribute("viewBox", `${q[0] - r} ${q[1] - r} ${2 * r} ${2 * r}`);
+  if (L.hasAttribute("hidden") || !L.dataset.ready) { L.innerHTML = svg.innerHTML + `<g id="lx"></g>`; L.dataset.ready = 1; }
+  const lx = L.querySelector("#lx"), w = r / 12;
+  lx.innerHTML = `<circle cx="${q[0]}" cy="${q[1]}" r="${w * 1.4}" fill="none" stroke="var(--blu)" stroke-width="${w / 3}"/><path d="M${q[0] - w * 4} ${q[1]}h${w * 8}M${q[0]} ${q[1] - w * 4}v${w * 8}" stroke="var(--blu)" stroke-width="${w / 4}"/>`;
+  L.removeAttribute("hidden");
+}
+function hideLoupe() { const L = $("loupe"); if (L) { L.setAttribute("hidden", ""); L.dataset.ready = ""; } }
 function zoom(k, c) {
   const [x, y, w, h] = A.vb, cx = c ? c[0] : x + w / 2, cy = c ? c[1] : y + h / 2;
   A.vb = [cx - (cx - x) * k, cy - (cy - y) * k, w * k, h * k]; drawPlan();
 }
-function snapPt(p) {
-  const C = A.C, px = A.vb[2] / ($("plan").clientWidth || 600), tolV = px * 12, tolE = px * 8;
+function snapPt(p, touch = false) {
+  const C = A.C, px = A.vb[2] / ($("plan").clientWidth || 600), tolV = px * (touch ? 22 : 12), tolE = px * (touch ? 14 : 8);
   const verts = [...C.parcels.flatMap(q => q.poly), ...(C.cad ? C.cad.segs.flatMap(s => [[s[0], s[1]], [s[2], s[3]]]) : []), ...(C.layout.paths || []).flat(), ...(A.cur || [])];
   let best = null, bd = tolV;
   verts.forEach(v => { const d = G.dist(v, p); if (d < bd) { bd = d; best = v; } });
@@ -266,18 +349,18 @@ function snapPt(p) {
   edges.forEach(([a, b]) => { const r = G.nearestOnSeg(p, a, b), d = G.dist(r, p); if (d < bd) { bd = d; best = r; } });
   return best || p;
 }
-function planClick(p) {
+function planClick(p, touch = false) {
   const C = A.C;
   if (A.mode === "select") {
     const R = A.R; if (!R || !R.bedges) return;
     const px = A.vb[2] / ($("plan").clientWidth || 600);
-    let best = null, bd = px * 12;
+    let best = null, bd = px * (touch ? 22 : 12);
     R.bedges.forEach(e => { const d = G.distSeg(p, e.a, e.b); if (d < bd) { bd = d; best = e; } });
     A.sel = best ? best.key : null;
     if (best) { A.tab = "bl"; if (C.bl.mode !== "auto") C.bl.mode = "auto"; renderCase(); } else drawPlan();
     return;
   }
-  const q = snapPt(p);
+  const q = snapPt(p, touch);
   if (A.mode === "bl" && A.cur.length >= 2 && G.dist(q, A.cur[A.cur.length - 1]) < Math.max(.5, A.vb[2] / ($("plan").clientWidth || 600) * 10)) { finishBL(); return; }   // 再點一次最後一點＝完成
   if (A.cur.length && G.dist(q, A.cur[A.cur.length - 1]) < .3) return;
   A.cur.push(q);
@@ -317,7 +400,7 @@ function tabSite() {
     <div class="seg"><label style="margin:0"><input type="file" id="pdfIn" accept="application/pdf" hidden><span style="display:inline-block;border:1px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer">${C.cad ? "重新上傳謄本" : "上傳謄本 PDF"}</span></label>
     <button data-act="trace">${A.mode === "trace" ? "描繪中…" : "手動描繪基地"}</button>
     ${A.mode === "trace" ? `<button class="pri" data-act="trace-done" ${A.cur && A.cur.length >= 3 ? "" : "disabled"}>完成描繪</button><button data-act="trace-undo">取消上一點</button><button data-act="trace-cancel">取消</button>` : ""}</div>
-    ${A.mode === "trace" ? `<p class="msg mid">在左圖依序點基地的角點（會吸附到地界線端點），點完按「完成描繪」。</p>` : ""}
+    ${A.mode === "trace" ? `<p class="msg mid">在地圖上依序點基地的角點（會吸附到地界線端點），點完按「完成描繪」。</p>` : ""}
   </div>
   ${C.parcels.length ? `<div class="card"><h3>土地<span class="tag">點選用途</span></h3>
     <div class="scroll"><table><thead><tr><th>地號</th><th class="n">圖面面積</th><th class="n">登記面積 m²</th><th>用途</th><th></th></tr></thead><tbody>
@@ -362,7 +445,7 @@ function tabBL() {
   let h = msgs();
   h += `<div class="card"><h3>建築線</h3>
     <div class="seg"><button aria-pressed="${C.bl.mode === "auto"}" data-act="bl-mode" data-v="auto">依道路推估</button><button aria-pressed="${C.bl.mode === "draw"}" data-act="bl-mode" data-v="draw">手畫建築線</button></div>
-    <p class="note">${C.bl.mode === "auto" ? "在左圖點選臨路的地界，設定道路種類與寬度，系統依法規推估建築線（建築法第 48 條、各縣市建築管理自治條例）。" : "在左圖依序點起點、轉折點、終點，可畫成折線，也可畫多條；每條線外側只影響它自己長度範圍內的土地。"}</p></div>`;
+    <p class="note">${C.bl.mode === "auto" ? "在地圖上點選臨路的地界，設定道路種類與寬度，系統依法規推估建築線（建築法第 48 條、各縣市建築管理自治條例）。" : "在地圖上依序點起點、轉折點、終點，可畫成折線，也可畫多條；每條線外側只影響它自己長度範圍內的土地。"}</p></div>`;
   if (C.bl.mode === "auto") {
     if (sel) {
       const ri = roadOf(sel.key);
@@ -370,7 +453,7 @@ function tabBL() {
         <div class="g2" style="margin-top:8px"><div><label>外側相鄰地號（系統判讀，可修改）</label><input list="lablist" data-f="edge.label" value="${esc(sel.label)}"><datalist id="lablist">${labels.map(l => `<option>${esc(l)}</option>`).join("")}</datalist></div>
         <div style="align-self:end">${ri >= 0 ? `<button data-act="edge-unroad">這段不臨路</button>` : `<button class="pri" data-act="edge-road">這段臨路</button>`}</div></div>
         <p class="note">同一個相鄰地號的其他邊會一起設定；個別邊可再取消。</p></div>`;
-    } else h += `<p class="msg mid">在左圖點一下臨路的地界。</p>`;
+    } else h += `<p class="msg mid">在地圖上點一下臨路的地界。</p>`;
     (C.roads || []).forEach((rd, k) => {
       const info = R && R.roads ? R.roads[k] || {} : {};
       h += `<div class="card"><h3>道路：${esc(rd.label)}<span class="tag">相接 ${f2(info.frontage || 0)} m</span></h3>
@@ -413,10 +496,12 @@ function tabLay() {
     <div class="row"><label>每戶建築面積</label><input type="range" min="28" max="80" step="1" data-f="layout.foot" value="${L.foot}"><output data-live="foot"></output></div>
     <div class="row"><label>樓層</label><div class="seg">${[3, 4, 5].map(n => `<button aria-pressed="${+L.floors === n}" data-act="set" data-f="layout.floors" data-v="${n}">${n} 層</button>`).join("")}</div><span></span></div>
     <div class="row"><label>建物位置</label><div class="seg"><button aria-pressed="${(L.anchor || "rear") === "rear"}" data-act="set" data-f="layout.anchor" data-v="rear">從後側地界生成（保留前院）</button><button aria-pressed="${L.anchor === "front"}" data-act="set" data-f="layout.anchor" data-v="front">緊接車位</button></div><span></span></div>
+    <div class="row"><label>排戶的建築線</label><div class="seg"><button aria-pressed="${L.allLines == null || !!+L.allLines}" data-act="set" data-f="layout.allLines" data-v="1">全部建築線</button><button aria-pressed="${L.allLines != null && !+L.allLines}" data-act="set" data-f="layout.allLines" data-v="0">只有主要臨路</button></div><span></span></div>
     <div class="row"><label>車位</label><div class="seg"><button aria-pressed="${L.park === "auto"}" data-act="set" data-f="layout.park" data-v="auto">自動</button>${Object.entries(PARK).map(([k, p]) => `<button aria-pressed="${L.park === k}" data-act="set" data-f="layout.park" data-v="${k}">${p.label}</button>`).join("")}</div><span></span></div>
     <div class="g3">
       <div><label>後側距地界 m</label><input type="number" step="0.1" min="0" data-f="layout.rear" value="${esc(L.rear)}"></div>
-      ${(L.anchor || "rear") === "rear" ? `<div><label>前院最小深度 m</label><input type="number" step="0.5" min="0" data-f="layout.yardMin" value="${esc(L.yardMin ?? 2)}"></div>` : ""}
+      ${(L.anchor || "rear") === "rear" ? `<div><label>前院最小深度 m</label><input type="number" step="0.5" min="0" data-f="layout.yardMin" value="${esc(L.yardMin ?? 2)}"></div>
+      <div><label>前院最大深度 m（空白＝不限）</label><input type="number" step="0.5" min="0" data-f="layout.yardMax" value="${+L.yardMax > 0 ? L.yardMax : ""}" placeholder="不限"></div>` : ""}
       <div><label>私設通路寬度 m（空白＝依法規）</label><input type="number" step="0.5" min="0" data-f="layout.pw" value="${+L.pw > 0 ? L.pw : ""}" placeholder="自動"></div>
       <div><label>陽臺 m²／層／戶</label><input type="number" step="0.5" min="0" data-f="layout.balcony" value="${esc(L.balcony || 0)}"></div>
     </div>
@@ -437,6 +522,7 @@ LIVE.layMsg = () => {
   if (!U.length) return `<p class="msg bad">排不下：每戶需深 ${f2(+L.foot / +L.w + Math.max(S.stall.l, (L.anchor || "rear") === "rear" ? +(L.yardMin ?? 2) : 0) + +L.rear)} m 以上（前院＋建物＋後側退距）。可縮小每戶面積、改一樓室內停車，或調整建築線／通路。</p>`;
   const ind = U[0].indoor, left = +L.foot - U[0].cars * S.stall.w * S.stall.l;
   return `<p class="msg ${res.mode === "two" ? "" : "mid"}">排出 <b>${U.length} 戶</b>（${PLAN[res.plan] || ""}），${PARK[res.mode] ? PARK[res.mode].label : ""}，${(L.anchor || "rear") === "rear" ? `建物從後側地界（退 ${f2(L.rear)} m）往通路生成，前院深 <b>${f2(Math.min(...U.map(u => u.yard)))}～${f2(Math.max(...U.map(u => u.yard)))} m</b>` : `每戶深 ${f2(U[0].d)} m`}，建物深 ${f2(+L.foot / +L.w)} m。
+    ${res.extra ? `<br>其中 <b>${res.extra} 戶</b>沿其他建築線排列（主要臨路以外）。` : ""}
     ${res.nA != null && res.nB != null ? `<br>同條件下：沿建築線 ${res.nA} 戶、內通路 ${res.nB} 戶。` : ""}
     ${R.W ? `<br>私設通路寬 ${R.W} m、長 ${f2(R.L)} m${R.pathArea ? `，約 ${areaTxt(R.pathArea)}` : ""}。` : ""}
     ${ind ? `<br>一樓扣除車位後室內約剩 <b>${f2(left)} m²</b>。` : ""}
@@ -454,8 +540,8 @@ function tabLaw() {
   const R = A.R; if (!R || !R.ok) return msgs();
   const ok = v => v === null ? `<span class="tbd">待查</span>` : v ? `<span class="ok">符合</span>` : `<span class="ng">不符</span>`;
   return `${msgs()}<div class="card"><h3>法規檢討<span class="tag">預設值查核 ${esc(S.checkedAt)}</span></h3>
-    <div class="scroll"><table><thead><tr><th>項目</th><th>法規</th><th>設計</th><th>結果</th></tr></thead><tbody>
-    ${R.checks.map(c => `<tr><td>${esc(c.item)}<div class="note">${esc(c.src || "")}</div></td><td>${esc(c.law)}</td><td>${esc(c.design)}</td><td>${ok(c.ok)}</td></tr>`).join("")}
+    <div class="scroll"><table class="stack"><thead><tr><th>項目</th><th>法規</th><th>設計</th><th>結果</th></tr></thead><tbody>
+    ${R.checks.map(c => `<tr><td class="it">${esc(c.item)}<div class="note">${esc(c.src || "")}</div></td><td data-l="法規">${esc(c.law)}</td><td data-l="設計">${esc(c.design)}</td><td class="res">${ok(c.ok)}</td></tr>`).join("")}
     </tbody></table></div>
     <p class="note">⚠ 表示預設值待核對（見設定頁）。建築線為推估，須申請建築線指示（定）圖確認。初步評估，實際以主管機關核定為準。</p></div>
     <div class="card"><h3>面積</h3><table><tbody>
@@ -640,11 +726,22 @@ function renderSettings() {
 function setPath(obj, path, v) { const ks = path.split("."); let o = obj; ks.slice(0, -1).forEach(k => o = o[k]); o[ks[ks.length - 1]] = v; }
 function getPath(obj, path) { return path.split(".").reduce((o, k) => o && o[k], obj); }
 const num = v => v === "" ? "" : isNaN(+v) ? v : +v;
+// 手機畫圖時把地圖放大，並捲到地圖
+function bigForDraw() { if (matchMedia("(max-width:760px)").matches) { A.big = true; requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "smooth" })); } }
 
 document.addEventListener("click", async e => {
   const b = e.target.closest("[data-act]"); if (!b || b.tagName === "INPUT") return;
   const act = b.dataset.act, C = A.C;
+  if (b.closest("#menu") && act !== "menu-close") closeMenu();
   switch (act) {
+    case "menu": openMenu(); return;
+    case "menu-close": closeMenu(); return;
+    case "map-size": A.big = !A.big; renderCase(); return;
+    case "legend": A.legend = !A.legend; document.querySelector(".legend").classList.toggle("show", A.legend); b.setAttribute("aria-pressed", A.legend); return;
+    case "draw-end":
+      if (A.mode === "bl") { if (A.cur && A.cur.length >= 2) C.bl.lines.push({ pts: A.cur, flip: false, type: "setback" }); }
+      else if (A.mode === "path") { if (A.cur && A.cur.length >= 2) C.layout.paths.push(A.cur); }
+      A.mode = "select"; A.cur = null; A.big = false; changed(true); return;
     case "go-list": A.view = "list"; A.C = null; location.hash = ""; render(); return;
     case "go-settings": A.view = "settings"; render(); return;
     case "go-laws": A.view = "laws"; await loadLaws(); render(); return;
@@ -654,7 +751,7 @@ document.addEventListener("click", async e => {
     case "del": if (confirmDel(b)) { store.remove(b.dataset.id); renderList(); } return;
     case "export": { const blob = new Blob([JSON.stringify(store.exportAll(), null, 1)], { type: "application/json" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `建築評估備份-${new Date().toISOString().slice(0, 10)}.json`; a.click(); return; }
     case "export-json": await exportJson(); return;
-    case "tab": A.tab = b.dataset.tab; if (A.mode !== "trace") { A.mode = "select"; A.cur = null; } renderCase(); return;
+    case "tab": A.tab = b.dataset.tab; if (A.mode !== "trace") { A.mode = "select"; A.cur = null; A.big = false; } renderCase(); if (matchMedia("(max-width:760px)").matches) window.scrollTo({ top: 0 }); return;
     case "zoom-in": zoom(1 / 1.3); return;
     case "zoom-out": zoom(1.3); return;
     case "zoom-fit": A.vb = null; drawPlan(); return;
@@ -671,8 +768,8 @@ document.addEventListener("click", async e => {
     }
     case "parcel-del": C.parcels.splice(+b.dataset.i, 1); changed(true); return;
     case "lookup": await doLookup(); return;
-    case "bl-mode": C.bl.mode = b.dataset.v; A.mode = b.dataset.v === "draw" ? "bl" : "select"; A.cur = b.dataset.v === "draw" ? [] : null; changed(true); return;
-    case "mode": A.mode = b.dataset.v; A.cur = []; renderCase(); return;
+    case "bl-mode": C.bl.mode = b.dataset.v; A.mode = b.dataset.v === "draw" ? "bl" : "select"; if (A.mode === "bl") bigForDraw(); A.cur = b.dataset.v === "draw" ? [] : null; changed(true); return;
+    case "mode": A.mode = b.dataset.v; A.cur = []; bigForDraw(); renderCase(); return;
     case "edge-road": {
       const e = A.R.bedges.find(x => x.key === A.sel); if (!e) return;
       let rd = C.roads.find(r => r.label === e.label);
@@ -692,8 +789,8 @@ document.addEventListener("click", async e => {
     case "line-type": { const l = C.bl.lines[+b.dataset.i]; l.type = l.type === "road" ? "setback" : "road"; changed(true); return; }
     case "line-flip": { const l = C.bl.lines[+b.dataset.i]; l.flip = !l.flip; changed(true); return; }
     case "line-del": C.bl.lines.splice(+b.dataset.i, 1); changed(true); return;
-    case "path-new": if (A.cur && A.cur.length >= 2 && A.mode === "path") C.layout.paths.push(A.cur); A.mode = "path"; A.cur = []; changed(true); return;
-    case "path-done": if (A.cur && A.cur.length >= 2) C.layout.paths.push(A.cur); A.mode = "select"; A.cur = null; changed(true); return;
+    case "path-new": bigForDraw(); if (A.cur && A.cur.length >= 2 && A.mode === "path") C.layout.paths.push(A.cur); A.mode = "path"; A.cur = []; changed(true); return;
+    case "path-done": if (A.cur && A.cur.length >= 2) C.layout.paths.push(A.cur); A.mode = "select"; A.cur = null; A.big = false; changed(true); return;
     case "path-undo": if (A.cur && A.cur.length) A.cur.pop(); else if (A.cur) { A.cur = null; A.mode = "select"; } else C.layout.paths.pop(); changed(true); return;
     case "path-clear": C.layout.paths = []; A.cur = A.mode === "path" ? [] : null; changed(true); return;
     case "path-del": C.layout.paths.splice(+b.dataset.i, 1); changed(true); return;
