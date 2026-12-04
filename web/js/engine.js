@@ -360,6 +360,10 @@ function rayHit(o, dir, segs) {
 function makeUnit(P, g, w, b, stall, rear, ctx, extraSegs = []) {
   let yard = g.p;
   if (ctx && ctx.anchor === "rear") {
+    // 先用最小前院的戶快速檢查（不需射線）：連最小的都放不下，往後退的也一定放不下
+    const dmin = Math.max(g.p, ctx.yardMin) + b, c0 = [P(0, 0), P(w, 0), P(w, dmin), P(0, dmin)];
+    if (!ctx.buildR.contains(c0)) return null;
+    const s0 = G.shrink(c0); if (ctx.zones.some(z => G.overlap(s0, z.poly))) return null;
     const o0 = P(0, 0), v = G.sub(P(0, 1), o0), dir = G.mul(v, 1 / Math.hypot(...v));
     const segs = [...ctx.raySegs, ...extraSegs];
     let D = Infinity;
@@ -424,10 +428,16 @@ function layB(ctx, main, o, g, W) {
   for (let c = W / 2; c <= f.len - W / 2 + 1e-6; c += 0.5) {
     const units = []; let tmax = 0;
     const roadRect = t => [f.at(c - W / 2, main.sb), f.at(c + W / 2, main.sb), f.at(c + W / 2, t), f.at(c - W / 2, t)];
+    // 通路最遠能伸到哪裡（通路越長越難被包住，用二分法找一次，不必每一步都檢查）
+    const fits = t => ctx.buildR.contains(roadRect(t)) || ctx.allR.contains(roadRect(t));
+    let lo = main.t0 + w, hi;
+    if (!fits(lo)) continue;
+    for (hi = lo + 1; hi < 400 && fits(hi); hi += 1) lo = hi;   // 每 1 m 往前找第一個放不下的位置
+    while (hi - lo > 0.02) { const m = (lo + hi) / 2; if (fits(m)) lo = m; else hi = m; }
+    const tEnd = lo;
     for (const side of [1, -1]) {
       const sA = c + side * W / 2;
-      for (let t = main.t0; t < 400;) {
-        if (!ctx.buildR.contains(roadRect(t + w)) && !ctx.allR.contains(roadRect(t + w))) break;
+      for (let t = main.t0; t + w <= tEnd + 1e-9;) {
         const u = makeUnit((x, y) => f.at(sA + side * y, t + x), g, w, b, ctx.stall, ctx.rear, ctx);
         const road = roadRect(t + w);
         if (unitOK(ctx, u, [...units.map(v => v.c), G.shrink(road)])) { units.push(u); tmax = Math.max(tmax, t + w); t += w; } else t += 0.1;
@@ -579,7 +589,9 @@ export function finance(C, R) {
 export function optionCombos(C, S) {
   const ws = [...new Set([+C.layout.w, 5, 6, 7].filter(w => w >= S.unit.wMin && w <= S.unit.wMax))];
   const out = [];
-  for (const park of ["two", "in2", "par", "one", "in1"]) for (const w of ws) for (const floors of [3, 4]) out.push({ plan: C.layout.plan === "D" ? "auto" : C.layout.plan, park, w, floors, unitMode: "width" });
+  // 每種配置方式都試（不受案件目前選的配置方式限制）；有手畫通路時也試手畫通路
+  const plans = ["A", "B", ...((C.layout.paths || []).length ? ["D"] : [])];
+  for (const plan of plans) for (const park of ["two", "in2", "par", "one", "in1"]) for (const w of ws) for (const floors of [3, 4]) out.push({ plan, park, w, floors, unitMode: "width" });
   return out;
 }
 export function optionRow(C, S, combo) {
@@ -587,10 +599,15 @@ export function optionRow(C, S, combo) {
   if (!R.ok || !R.n) return null;
   return { ...combo, plan: R.res.plan, n: R.n, cars: R.cars, cover: R.base ? R.bldA / R.base * 100 : 0, farPct: R.base ? R.farFloor / R.base * 100 : 0, okAll: R.checks.every(c => c.ok !== false), profit: (R.fin.profitLo + R.fin.profitHi) / 2, perPing: R.fin.perUnitPing };
 }
-export function rankOptions(rows) {
+export function rankOptions(rows, max = 12) {
   const seen = new Set();
-  return rows.filter(Boolean).sort((a, b) => (b.okAll - a.okAll) || (b.profit - a.profit) || (b.w - a.w))
-    .filter(o => { const k = [o.plan, o.park, o.floors, o.n].join(); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 12);
+  const all = rows.filter(Boolean).sort((a, b) => (b.okAll - a.okAll) || (b.profit - a.profit) || (b.w - a.w))
+    .filter(o => { const k = [o.plan, o.park, o.floors, o.n].join(); if (seen.has(k)) return false; seen.add(k); return true; });
+  // 每種配置方式至少保留最好的 2 個，避免前 12 名全是同一種
+  const keep = new Set(), per = {};
+  all.forEach(o => { per[o.plan] = (per[o.plan] || 0) + 1; if (per[o.plan] <= 2) keep.add(o); });
+  for (const o of all) { if (keep.size >= max) break; keep.add(o); }
+  return all.filter(o => keep.has(o)).slice(0, Math.max(max, keep.size));
 }
 
 // ---------- 新案件 ----------

@@ -524,7 +524,7 @@ function tabLay() {
     <div data-live="layMsg"></div>
   </div>
   <div class="card"><h3>方案比較</h3>
-    <p class="note">系統用不同車位方式、面寬（${S.unit.wMin}～${S.unit.wMax} m 取樣）、3／4 層試排，依「法規全部符合 → 利潤」排序。</p>
+    <p class="note">系統用每種配置方式（沿建築線、內通路${(A.C.layout.paths || []).length ? "、手畫通路" : ""}）× 車位方式 × 面寬（${S.unit.wMin}～${S.unit.wMax} m 取樣）× 3／4 層試排，依「法規全部符合 → 利潤」排序；每種配置方式至少列出最好的 2 個。</p>
     <button class="pri" data-act="opts" ${A.optsBusy ? "disabled" : ""}>${A.optsBusy ? "計算中…" : "產生方案比較"}</button>
     <div id="opts">${optsTable()}</div>
   </div>`;
@@ -851,7 +851,7 @@ document.addEventListener("click", async e => {
       return;
     }
     case "opts": await runOptions(); return;
-    case "opt-apply": { const o = A.opts[+b.dataset.i]; Object.assign(C.layout, { park: o.park, w: o.w, floors: o.floors, unitMode: "width", plan: o.plan === "A" || o.plan === "B" ? o.plan : C.layout.plan }); changed(true); toast("已套用方案"); return; }
+    case "opt-apply": { const o = A.opts[+b.dataset.i]; Object.assign(C.layout, { park: o.park, w: o.w, floors: o.floors, unitMode: "width", plan: ["A", "B", "D"].includes(o.plan) ? o.plan : C.layout.plan }); changed(true); toast("已套用方案"); return; }
     case "fin-add": C.finance.items.push({ id: "i" + Date.now().toString(36), name: "新項目", method: "fixed", amount: 0 }); changed(true); return;
     case "fin-add-pocket": C.finance.items.push(b.dataset.v === "buy" ? { id: "acc" + Date.now().toString(36), name: "通路土地取得費", method: "fixed", amount: 0 } : { id: "rent" + Date.now().toString(36), name: "通路租金（年租 × 年數）", method: "fixed", amount: 0 }); changed(true); return;
     case "fin-del": C.finance.items.splice(+b.dataset.i, 1); changed(true); return;
