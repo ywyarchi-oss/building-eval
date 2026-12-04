@@ -576,14 +576,17 @@ function tabFin() {
   const C = A.C, F = C.finance, R = A.R;
   const fin = R && R.fin;
   return `<div class="card"><h3>成本項目<span class="tag">可新增、刪除、改名</span></h3>
-    <div class="scroll"><table style="min-width:600px"><thead><tr><th>項目</th><th>算法</th><th>參數</th><th class="n">金額</th><th></th></tr></thead><tbody>
-    ${F.items.map((it, i) => `<tr><td><input data-f="fin.name" data-i="${i}" value="${esc(it.name)}"></td>
-      <td style="min-width:140px"><select data-f="fin.method" data-i="${i}"><option value="area" ${it.method === "area" ? "selected" : ""}>坪數 × 單價</option><option value="pct" ${it.method === "pct" ? "selected" : ""}>某項目的 %</option><option value="fixed" ${it.method === "fixed" ? "selected" : ""}>直接輸入金額</option></select></td>
-      <td>${it.method === "area" ? `<div class="g2"><select data-f="fin.basis" data-i="${i}"><option value="land" ${it.basis !== "floor" ? "selected" : ""}>土地坪數</option><option value="floor" ${it.basis === "floor" ? "selected" : ""}>總樓地板坪數</option></select><input type="number" step="0.1" data-f="fin.unit" data-i="${i}" value="${esc(it.unit)}" aria-label="單價（萬／坪）"></div>`
-        : it.method === "pct" ? `<div class="g2"><select data-f="fin.of" data-i="${i}">${F.items.filter(x => x.method !== "pct").map(x => `<option value="${x.id}" ${it.of === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select><input type="number" step="0.5" data-f="fin.pct" data-i="${i}" value="${esc(it.pct)}" aria-label="百分比"></div>`
-        : `<input type="number" data-f="fin.amount" data-i="${i}" value="${esc(it.amount || 0)}" aria-label="金額（萬）">`}</td>
-      <td class="n" data-live="fin${i}">${fin ? f0(fin.rows[i] && fin.rows[i].value) + " 萬" : ""}</td><td><button class="warn" data-act="fin-del" data-i="${i}">刪除</button></td></tr>`).join("")}
-    </tbody></table></div>
+    <div class="costs">
+    ${F.items.map((it, i) => `<div class="cost">
+      <div class="c-name"><label>項目</label><input data-f="fin.name" data-i="${i}" value="${esc(it.name)}"></div>
+      <div class="c-amt"><label>金額</label><b data-live="fin${i}">${fin ? f0(fin.rows[i] && fin.rows[i].value) + " 萬" : ""}</b></div>
+      <button class="c-del warn" data-act="fin-del" data-i="${i}" aria-label="刪除 ${esc(it.name)}">刪除</button>
+      <div class="c-meth"><label>算法</label><select data-f="fin.method" data-i="${i}"><option value="area" ${it.method === "area" ? "selected" : ""}>坪數 × 單價</option><option value="pct" ${it.method === "pct" ? "selected" : ""}>某項目的 %</option><option value="fixed" ${it.method === "fixed" ? "selected" : ""}>直接輸入金額</option></select></div>
+      ${it.method === "area" ? `<div class="c-p1"><label>坪數依據</label><select data-f="fin.basis" data-i="${i}"><option value="land" ${it.basis !== "floor" ? "selected" : ""}>土地坪數</option><option value="floor" ${it.basis === "floor" ? "selected" : ""}>總樓地板坪數</option></select></div><div class="c-p2"><label>單價（萬／坪）</label><input type="number" inputmode="decimal" step="0.1" data-f="fin.unit" data-i="${i}" value="${esc(it.unit)}"></div>`
+        : it.method === "pct" ? `<div class="c-p1"><label>依據項目</label><select data-f="fin.of" data-i="${i}">${F.items.filter(x => x.method !== "pct").map(x => `<option value="${x.id}" ${it.of === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></div><div class="c-p2"><label>百分比（%）</label><input type="number" inputmode="decimal" step="0.5" data-f="fin.pct" data-i="${i}" value="${esc(it.pct)}"></div>`
+        : `<div class="c-p1 wide"><label>金額（萬）</label><input type="number" inputmode="decimal" data-f="fin.amount" data-i="${i}" value="${esc(it.amount || 0)}"></div>`}
+    </div>`).join("")}
+    </div>
     <div class="seg" style="margin-top:8px"><button data-act="fin-add">新增項目</button>${C.parcels.some(p => p.role === "access-buy") ? `<button data-act="fin-add-pocket" data-v="buy">加入通路土地取得費</button>` : ""}${C.parcels.some(p => p.role === "access-rent") ? `<button data-act="fin-add-pocket" data-v="rent">加入通路租金</button>` : ""}</div>
     <p class="note">單價單位：萬元／坪；金額單位：萬元。</p></div>
   <div class="card"><h3>售價</h3>
