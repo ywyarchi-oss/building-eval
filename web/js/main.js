@@ -148,7 +148,7 @@ function renderCase() {
         <div class="legend${A.legend ? " show" : ""}"><span><i style="background:var(--red)"></i>推估建築線</span><span><i style="border:2px solid var(--grn)"></i>基地地界</span><span><i style="background:color-mix(in srgb,var(--yel) 65%,transparent)"></i>道路退讓／私設通路</span><span><i style="background:repeating-linear-gradient(45deg,var(--yel) 0 2px,transparent 2px 5px);border:1px solid var(--yel)"></i>退縮建築</span><span><i style="background:color-mix(in srgb,var(--blu) 25%,transparent);border:1px solid var(--blu)"></i>透天建物</span><span><i style="border:1px dashed var(--seg)"></i>車位</span><span><i style="background:color-mix(in srgb,var(--grn) 22%,transparent)"></i>後側退距／前院</span></div>
       </div>
       <div>
-        <div class="tabs" role="tablist" aria-label="分頁">${[["site", "基地"], ["bl", "建築線"], ["lay", "配置"], ["law", "法規"], ["fin", "財務"], ["mkt", "行情"], ["aer", "航照"]].map(([k, t]) => `<button role="tab" aria-selected="${A.tab === k}" data-act="tab" data-tab="${k}">${t}</button>`).join("")}</div>
+        <div class="tabs" role="tablist" aria-label="分頁">${TABS.map(([k, t, ic]) => `<button role="tab" aria-selected="${A.tab === k}" ${A.tab === k ? 'aria-current="page"' : ""} data-act="tab" data-tab="${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${ic}</svg><span>${t}</span></button>`).join("")}</div>
         <div id="panel"></div>
       </div>
     </div>`;
@@ -742,6 +742,16 @@ function renderSettings() {
 function setPath(obj, path, v) { const ks = path.split("."); let o = obj; ks.slice(0, -1).forEach(k => o = o[k]); o[ks[ks.length - 1]] = v; }
 function getPath(obj, path) { return path.split(".").reduce((o, k) => o && o[k], obj); }
 const num = v => v === "" ? "" : isNaN(+v) ? v : +v;
+// 分頁（手機版在最下方，附圖示）
+const TABS = [
+  ["site", "基地", '<path d="M4 7l7-3 9 4-2 11-12 1z"/>'],
+  ["bl", "建築線", '<path d="M3 18L21 6"/><path d="M6 21l15-10" stroke-dasharray="2 2.5"/>'],
+  ["lay", "配置", '<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>'],
+  ["law", "法規", '<path d="M7 3h8l4 4v14H7z"/><path d="M10 13l2 2 4-4"/>'],
+  ["fin", "財務", '<circle cx="12" cy="12" r="8.5"/><path d="M14.5 9.2c-.5-.8-1.4-1.2-2.5-1.2-1.5 0-2.6.8-2.6 2s1.2 1.6 2.6 2 2.6.8 2.6 2-1.1 2-2.6 2c-1.2 0-2.1-.5-2.6-1.3M12 6.5v11"/>'],
+  ["mkt", "行情", '<path d="M3 20h18"/><path d="M4 16l5-5 4 3 7-8"/><path d="M15 6h5v5"/>'],
+  ["aer", "航照", '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M4 18l6-5 4 3 3-2 4 3"/>']
+];
 // 地圖上的方向箭頭（地圖 y 軸向下）
 function arrowOf(v) {
   const k = ((Math.round(Math.atan2(-v[1], v[0]) / (Math.PI / 4)) % 8) + 8) % 8;

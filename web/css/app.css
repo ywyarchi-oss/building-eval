@@ -8,7 +8,7 @@ TYPE   Noto Sans TC；數字等寬對齊
 :root{color-scheme:light dark;
   --bg:light-dark(#ffffff,#121416);--panel:light-dark(#f4f5f6,#1b1e21);--ink:light-dark(#16181a,#e9ecee);--mute:light-dark(#5c636a,#9aa3ab);
   --line:light-dark(#dfe2e5,#2c3136);--seg:light-dark(#9aa1a8,#59616a);
-  --red:#e6261f;--grn:#00a05a;--yel:#ffb400;--blu:#0a5cff;--amb:#b26a00;--ok:#0b8a4a;--ng:#d0211a}
+  --acc:light-dark(#0a5cff,#6ea8ff);--red:#e6261f;--grn:#00a05a;--yel:#ffb400;--blu:#0a5cff;--amb:#b26a00;--ok:#0b8a4a;--ng:#d0211a}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
@@ -50,7 +50,8 @@ label{font-size:13px;color:var(--mute);display:block;margin-bottom:3px}
 .legend i{display:inline-block;width:14px;height:10px;margin-right:5px;vertical-align:-1px;border-radius:2px}
 .tabs{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:12px;border-bottom:1px solid var(--line);padding-bottom:8px}
 .tabs button{border:0;background:transparent;padding:6px 10px;border-radius:6px;min-height:36px}
-.tabs button[aria-selected=true]{background:var(--panel);font-weight:700}
+.tabs button[aria-selected=true]{background:color-mix(in srgb,var(--acc) 14%,transparent);color:var(--acc);font-weight:700;box-shadow:inset 0 -2px 0 var(--acc)}
+.tabs svg{display:none}
 .card{border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:14px;background:var(--bg)}
 .card h3{font-size:16px;margin:0 0 10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .tag{font-size:11px;font-weight:400;padding:2px 8px;border-radius:999px;background:var(--panel);color:var(--mute)}
@@ -191,3 +192,15 @@ tr.new .bar i{background:var(--blu)}
 .nudge span{font-size:13px;color:var(--mute)}
 .nudge button{min-width:58px;font-variant-numeric:tabular-nums}
 tr.sub td{border-top:0;padding-top:0}
+
+/* 手機底部分頁：圖示＋文字，目前分頁用強調色、粗體、上方指示條 */
+@media(max-width:760px){
+  .tabs{padding:0 2px env(safe-area-inset-bottom);box-shadow:0 -2px 10px rgb(0 0 0/.12)}
+  .tabs button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;flex:1 1 0;min-width:0;min-height:58px;padding:6px 2px 5px;border:0;border-radius:0;background:transparent;color:var(--mute);font-size:12px;font-weight:500;box-shadow:none}
+  .tabs svg{display:block;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;opacity:.75}
+  .tabs button[aria-selected=true]{color:var(--acc);font-weight:800;background:transparent;box-shadow:none}
+  .tabs button[aria-selected=true] svg{opacity:1;stroke-width:2.2}
+  .tabs button[aria-selected=true]::before{content:"";position:absolute;top:0;left:18%;right:18%;height:3px;border-radius:0 0 3px 3px;background:var(--acc)}
+  .tabs button[aria-selected=true] span{background:color-mix(in srgb,var(--acc) 18%,transparent);border-radius:999px;padding:1px 6px}
+  .tabs span{white-space:nowrap;letter-spacing:-.02em}
+}
