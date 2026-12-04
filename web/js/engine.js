@@ -54,6 +54,17 @@ export function compute(C, S, over = {}) {
     const lab = (p.edgeLabels && p.edgeLabels[i]) || "?";
     bedges.push({ key: `${p.no}:${i}`, pno: p.no, i, a, b, len: L, n, label: lab, onBuild: ["base", "merge"].includes(p.role), role: p.role });
   }));
+  // 弧線分組：連續的短邊（< 2.5 m，例如圓弧被切成很多小段）合成一組 grp，點一下就整段選取
+  const byP = {}; bedges.forEach(e => { e.grp = e.key; (byP[e.pno] = byP[e.pno] || []).push(e); });
+  Object.values(byP).forEach(es => {
+    const n = all.find(p => p.no === es[0].pno).poly.length, at = new Map(es.map(e => [e.i, e])), short = i => at.has(i) && at.get(i).len < 2.5, seen = new Set();
+    for (const e of es) {
+      if (!short(e.i) || seen.has(e.i)) continue;
+      let s0 = e.i; for (let k = 0; k < n && short((s0 - 1 + n) % n) && (s0 - 1 + n) % n !== e.i; k++) s0 = (s0 - 1 + n) % n;
+      const run = []; for (let j = s0, k = 0; k < n && short(j) && !seen.has(j); k++, j = (j + 1) % n) { run.push(at.get(j)); seen.add(j); }
+      if (run.length >= 2) run.forEach(r => { r.grp = run[0].key; r.grpN = run.length; });
+    }
+  });
   R.bedges = bedges;
 
   // ---------- 建築線 ----------

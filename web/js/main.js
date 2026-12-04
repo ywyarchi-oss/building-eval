@@ -197,7 +197,7 @@ function renderHint() {
       path: [["path-undo", "↶ 上一點", n > 0], ["path-done", "完成這條", n >= 2, "pri"], ["draw-end", "結束", true]],
       trace: [["trace-undo", "↶ 上一點", n > 0], ["trace-done", "完成描繪", n >= 3, "pri"], ["trace-cancel", "取消", true]],
       // 選取地界時：在地圖上直接設定，不必捲到下方
-      select: A.sels && A.sels.length && A.C.bl.mode === "auto" ? [["edge-road", `臨路（${A.sels.length} 段）`, true, "pri"], ["sel-clear", "清除選取", true]] : null
+      select: A.sels && A.sels.length && A.C.bl.mode === "auto" ? [["edge-road", `臨路（${selGroups().length} 段）`, true, "pri"], ["sel-clear", "清除選取", true]] : null
     }[A.mode];
     db.innerHTML = bar ? bar.map(([a, t2, en, c]) => `<button data-act="${a}" class="${c || ""}" ${en ? "" : "disabled"}>${t2}</button>`).join("") : "";
     db.hidden = !bar;
@@ -361,8 +361,10 @@ function planClick(p, touch = false) {
     R.bedges.forEach(e => { const d = G.distSeg(p, e.a, e.b); if (d < bd) { bd = d; best = e; } });
     // 複選：點一下加入、再點一下取消；點空白處不清除（手機上誤觸也不會丟失選取）
     if (!best) return;
+    // 弧線等連續短邊算同一組，一次選取／取消整組
+    const keys = R.bedges.filter(e => e.grp === best.grp).map(e => e.key);
     A.sels = A.sels || [];
-    A.sels = A.sels.includes(best.key) ? A.sels.filter(k => k !== best.key) : [...A.sels, best.key];
+    A.sels = keys.every(k => A.sels.includes(k)) ? A.sels.filter(k => !keys.includes(k)) : [...A.sels, ...keys.filter(k => !A.sels.includes(k))];
     A.tab = "bl"; if (C.bl.mode !== "auto") C.bl.mode = "auto"; renderCase();
     return;
   }
@@ -443,10 +445,18 @@ function tabSite() {
   </div>`;
 }
 
+// 已選的地界依弧線分組（每組 = 一段直邊，或一整段弧線）
+function selGroups() {
+  const R = A.R; if (!R || !R.bedges) return [];
+  const out = new Map();
+  (A.sels || []).forEach(k => { const e = R.bedges.find(x => x.key === k); if (!e) return; if (!out.has(e.grp)) out.set(e.grp, []); out.get(e.grp).push(e); });
+  return [...out.entries()].map(([grp, es]) => ({ grp, es, pno: es[0].pno, len: es.reduce((t, e) => t + e.len, 0), arc: es.length > 1 }));
+}
 function tabBL() {
   const C = A.C, R = A.R;
   const sels = (A.sels || []).map(k => R && R.bedges ? R.bedges.find(e => e.key === k) : null).filter(Boolean);
-  const sel = sels.length === 1 ? sels[0] : null;
+  const groups = selGroups();
+  const sel = groups.length === 1 ? groups[0].es[0] : null;
   const roadOf = key => (C.roads || []).findIndex(r => (r.edgeKeys || []).includes(key));
   const labels = C.cad ? [...new Set(C.cad.labels.map(l => l.t))].sort() : [];
   let h = msgs();
@@ -456,15 +466,16 @@ function tabBL() {
   if (C.bl.mode === "auto") {
     if (sels.length) {
       const inRoad = sels.filter(e => roadOf(e.key) >= 0).length, tot = sels.reduce((t, e) => t + e.len, 0);
-      h += `<div class="pop"><b>已選 ${sels.length} 段地界</b>，共長 ${f2(tot)} m
-        <div class="chips">${sels.map(e => `<span class="chip">${esc(e.pno)} 第 ${e.i + 1} 邊・${f2(e.len)} m${roadOf(e.key) >= 0 ? `・臨 ${esc(C.roads[roadOf(e.key)].label)}` : ""}<button data-act="sel-drop" data-k="${esc(e.key)}" aria-label="取消選取">×</button></span>`).join("")}</div>
+      h += `<div class="pop"><b>已選 ${groups.length} 段地界</b>，共長 ${f2(tot)} m
+        <div class="chips">${groups.map(gp => { const e = gp.es[0], ri = roadOf(e.key), is = gp.es.map(x => x.i + 1);
+          return `<span class="chip">${esc(gp.pno)} ${gp.arc ? `弧線（第 ${Math.min(...is)}～${Math.max(...is)} 邊，${gp.es.length} 小段）` : `第 ${e.i + 1} 邊`}・${f2(gp.len)} m${ri >= 0 ? `・臨 ${esc(C.roads[ri].label)}` : ""}<button data-act="sel-drop" data-k="${esc(gp.grp)}" aria-label="取消選取">×</button></span>`; }).join("")}</div>
         ${sel ? `<div style="margin-top:8px"><label>外側相鄰地號（系統判讀，可修改）</label><input list="lablist" data-f="edge.label" value="${esc(sel.label)}"><datalist id="lablist">${labels.map(l => `<option>${esc(l)}</option>`).join("")}</datalist></div>` : ""}
         <div class="seg" style="margin-top:10px">
-          <button class="pri" data-act="edge-road">${sels.length > 1 ? "這幾段臨同一條路" : "這段臨路"}</button>
+          <button class="pri" data-act="edge-road">${groups.length > 1 ? "這幾段臨同一條路" : "這段臨路"}</button>
           ${(C.roads || []).map((r, k) => sels.every(e => roadOf(e.key) === k) ? "" : `<button data-act="edge-road" data-k="${k}">併入道路「${esc(r.label)}」</button>`).join("")}
-          ${inRoad ? `<button data-act="edge-unroad">${sels.length > 1 ? "這幾段" : "這段"}不臨路</button>` : ""}
+          ${inRoad ? `<button data-act="edge-unroad">${groups.length > 1 ? "這幾段" : "這段"}不臨路</button>` : ""}
           <button data-act="sel-clear">清除選取</button></div>
-        <p class="note">在地圖上可以連續點選多段地界，再點一次取消。${sels.length === 1 ? "只選一段時，同一個相鄰地號的其他邊會一起設定。" : ""}</p></div>`;
+        <p class="note">在地圖上可以連續點選多段地界，再點一次取消；弧線會整段一起選取。${sels.length === 1 ? "只選一段直邊時，同一個相鄰地號的其他邊會一起設定。" : ""}</p></div>`;
     } else h += `<p class="msg mid">在地圖上點選臨路的地界，可以一次點選好幾段。</p>`;
     (C.roads || []).forEach((rd, k) => {
       const info = R && R.roads ? R.roads[k] || {} : {};
@@ -825,7 +836,7 @@ document.addEventListener("click", async e => {
       changed(true); return;
     }
     case "edge-unroad": C.roads.forEach(r => r.edgeKeys = r.edgeKeys.filter(k => !(A.sels || []).includes(k))); C.roads = C.roads.filter(r => r.edgeKeys.length); changed(true); return;
-    case "sel-drop": A.sels = (A.sels || []).filter(k => k !== b.dataset.k); renderCase(); return;
+    case "sel-drop": { const gk = A.R.bedges.filter(e => e.grp === b.dataset.k).map(e => e.key); A.sels = (A.sels || []).filter(k => !gk.includes(k)); renderCase(); return; }
     case "sel-clear": A.sels = []; renderCase(); return;
     case "road-set": C.roads[+b.dataset.k][b.dataset.f] = b.dataset.v; changed(true); return;
     case "road-del": C.roads.splice(+b.dataset.k, 1); changed(true); return;
@@ -890,8 +901,8 @@ function applyField(t, f) {
   else if (f.startsWith("road.")) C.roads[k][f.slice(5)] = f === "road.exits" ? +v : v;
   else if (f.startsWith("fin.")) { const it = C.finance.items[i]; it[f.slice(4)] = v; if (f === "fin.method" && v === "pct" && !it.of) it.of = (C.finance.items.find(x => x.method !== "pct") || {}).id; }
   else if (f === "edge.label") {
-    const e = A.R.bedges.find(x => x.key === (A.sels || [])[0]); if (!e || A.sels.length !== 1) return;
-    const p = C.parcels.find(q => q.no === e.pno); if (p) { p.edgeLabels = p.edgeLabels || []; p.edgeLabels[e.i] = String(v); }
+    const gs = selGroups(); if (gs.length !== 1) return;
+    const p = C.parcels.find(q => q.no === gs[0].pno); if (p) { p.edgeLabels = p.edgeLabels || []; gs[0].es.forEach(e => { p.edgeLabels[e.i] = String(v); }); }
   }
   else if (f === "layout.pw") C.layout.pw = +v || 0;
   else setPath(C, f, v);
