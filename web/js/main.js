@@ -524,7 +524,7 @@ function tabLay() {
     <div data-live="layMsg"></div>
   </div>
   <div class="card"><h3>方案比較</h3>
-    <p class="note">系統用不同車位方式、面寬（${S.unit.wMin}～${S.unit.wMax} m 取樣）、3／4 層試排，依「法規全部符合 → 利潤」排序。</p>
+    <p class="note">系統用每種配置方式（沿建築線、內通路${(A.C.layout.paths || []).length ? "、手畫通路" : ""}）× 車位方式 × 面寬（${S.unit.wMin}～${S.unit.wMax} m 取樣）× 3／4 層試排，依「法規全部符合 → 利潤」排序；每種配置方式至少列出最好的 2 個。</p>
     <button class="pri" data-act="opts" ${A.optsBusy ? "disabled" : ""}>${A.optsBusy ? "計算中…" : "產生方案比較"}</button>
     <div id="opts">${optsTable()}</div>
   </div>`;
@@ -547,9 +547,12 @@ LIVE.layMsg = () => {
 function optsTable() {
   if (!A.opts) return "";
   if (!A.opts.length) return `<p class="note">沒有排得下的方案。</p>`;
-  return `<div class="scroll"><table><thead><tr><th>方案</th><th class="n">戶數</th><th class="n">面寬</th><th class="n">層</th><th class="n">每戶坪數</th><th class="n">建蔽</th><th class="n">容積</th><th class="n">利潤中位</th><th></th></tr></thead><tbody>
-  ${A.opts.map((o, i) => `<tr><td>${PLAN[o.plan] ? PLAN[o.plan].replace(/（.*）/, "") : o.plan}・${PARK[o.park].label}${o.okAll ? "" : ` <span class="ng">不符</span>`}</td><td class="n">${o.n}</td><td class="n">${o.w} m</td><td class="n">${o.floors}</td><td class="n">${f2(o.perPing)}</td><td class="n">${f2(o.cover)}%</td><td class="n">${f2(o.farPct)}%</td><td class="n">${f0(o.profit)} 萬</td><td><button data-act="opt-apply" data-i="${i}">套用</button></td></tr>`).join("")}
-  </tbody></table></div>`;
+  // 一個方案一張卡片：標題＋利潤／關鍵數字／套用，手機上不必左右捲動
+  return `<ol class="opts">${A.opts.map((o, i) => `<li class="opt${i === 0 ? " best" : ""}">
+    <div class="o-head"><span class="o-rank">${i + 1}</span><div class="o-title"><b>${PLAN[o.plan] ? PLAN[o.plan].replace(/（.*）/, "") : o.plan}</b><span>${esc(PARK[o.park].label)}</span>${o.okAll ? "" : `<span class="ng">法規不符</span>`}</div>
+      <div class="o-profit"><small>利潤中位</small><b>${f0(o.profit)} 萬</b></div></div>
+    <dl class="o-stats"><div><dt>戶數</dt><dd>${o.n} 戶</dd></div><div><dt>面寬</dt><dd>${o.w} m</dd></div><div><dt>樓層</dt><dd>${o.floors} 層</dd></div><div><dt>每戶</dt><dd>${f2(o.perPing)} 坪</dd></div><div><dt>建蔽</dt><dd>${f2(o.cover)}%</dd></div><div><dt>容積</dt><dd>${f2(o.farPct)}%</dd></div></dl>
+    <button data-act="opt-apply" data-i="${i}">套用這個方案</button></li>`).join("")}</ol>`;
 }
 
 function tabLaw() {
@@ -576,14 +579,17 @@ function tabFin() {
   const C = A.C, F = C.finance, R = A.R;
   const fin = R && R.fin;
   return `<div class="card"><h3>成本項目<span class="tag">可新增、刪除、改名</span></h3>
-    <div class="scroll"><table style="min-width:600px"><thead><tr><th>項目</th><th>算法</th><th>參數</th><th class="n">金額</th><th></th></tr></thead><tbody>
-    ${F.items.map((it, i) => `<tr><td><input data-f="fin.name" data-i="${i}" value="${esc(it.name)}"></td>
-      <td style="min-width:140px"><select data-f="fin.method" data-i="${i}"><option value="area" ${it.method === "area" ? "selected" : ""}>坪數 × 單價</option><option value="pct" ${it.method === "pct" ? "selected" : ""}>某項目的 %</option><option value="fixed" ${it.method === "fixed" ? "selected" : ""}>直接輸入金額</option></select></td>
-      <td>${it.method === "area" ? `<div class="g2"><select data-f="fin.basis" data-i="${i}"><option value="land" ${it.basis !== "floor" ? "selected" : ""}>土地坪數</option><option value="floor" ${it.basis === "floor" ? "selected" : ""}>總樓地板坪數</option></select><input type="number" step="0.1" data-f="fin.unit" data-i="${i}" value="${esc(it.unit)}" aria-label="單價（萬／坪）"></div>`
-        : it.method === "pct" ? `<div class="g2"><select data-f="fin.of" data-i="${i}">${F.items.filter(x => x.method !== "pct").map(x => `<option value="${x.id}" ${it.of === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select><input type="number" step="0.5" data-f="fin.pct" data-i="${i}" value="${esc(it.pct)}" aria-label="百分比"></div>`
-        : `<input type="number" data-f="fin.amount" data-i="${i}" value="${esc(it.amount || 0)}" aria-label="金額（萬）">`}</td>
-      <td class="n" data-live="fin${i}">${fin ? f0(fin.rows[i] && fin.rows[i].value) + " 萬" : ""}</td><td><button class="warn" data-act="fin-del" data-i="${i}">刪除</button></td></tr>`).join("")}
-    </tbody></table></div>
+    <div class="costs">
+    ${F.items.map((it, i) => `<div class="cost">
+      <div class="c-name"><label>項目</label><input data-f="fin.name" data-i="${i}" value="${esc(it.name)}"></div>
+      <div class="c-amt"><label>金額</label><b data-live="fin${i}">${fin ? f0(fin.rows[i] && fin.rows[i].value) + " 萬" : ""}</b></div>
+      <button class="c-del warn" data-act="fin-del" data-i="${i}" aria-label="刪除 ${esc(it.name)}">刪除</button>
+      <div class="c-meth"><label>算法</label><select data-f="fin.method" data-i="${i}"><option value="area" ${it.method === "area" ? "selected" : ""}>坪數 × 單價</option><option value="pct" ${it.method === "pct" ? "selected" : ""}>某項目的 %</option><option value="fixed" ${it.method === "fixed" ? "selected" : ""}>直接輸入金額</option></select></div>
+      ${it.method === "area" ? `<div class="c-p1"><label>坪數依據</label><select data-f="fin.basis" data-i="${i}"><option value="land" ${it.basis !== "floor" ? "selected" : ""}>土地坪數</option><option value="floor" ${it.basis === "floor" ? "selected" : ""}>總樓地板坪數</option></select></div><div class="c-p2"><label>單價（萬／坪）</label><input type="number" inputmode="decimal" step="0.1" data-f="fin.unit" data-i="${i}" value="${esc(it.unit)}"></div>`
+        : it.method === "pct" ? `<div class="c-p1"><label>依據項目</label><select data-f="fin.of" data-i="${i}">${F.items.filter(x => x.method !== "pct").map(x => `<option value="${x.id}" ${it.of === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></div><div class="c-p2"><label>百分比（%）</label><input type="number" inputmode="decimal" step="0.5" data-f="fin.pct" data-i="${i}" value="${esc(it.pct)}"></div>`
+        : `<div class="c-p1 wide"><label>金額（萬）</label><input type="number" inputmode="decimal" data-f="fin.amount" data-i="${i}" value="${esc(it.amount || 0)}"></div>`}
+    </div>`).join("")}
+    </div>
     <div class="seg" style="margin-top:8px"><button data-act="fin-add">新增項目</button>${C.parcels.some(p => p.role === "access-buy") ? `<button data-act="fin-add-pocket" data-v="buy">加入通路土地取得費</button>` : ""}${C.parcels.some(p => p.role === "access-rent") ? `<button data-act="fin-add-pocket" data-v="rent">加入通路租金</button>` : ""}</div>
     <p class="note">單價單位：萬元／坪；金額單位：萬元。</p></div>
   <div class="card"><h3>售價</h3>
@@ -845,7 +851,7 @@ document.addEventListener("click", async e => {
       return;
     }
     case "opts": await runOptions(); return;
-    case "opt-apply": { const o = A.opts[+b.dataset.i]; Object.assign(C.layout, { park: o.park, w: o.w, floors: o.floors, unitMode: "width", plan: o.plan === "A" || o.plan === "B" ? o.plan : C.layout.plan }); changed(true); toast("已套用方案"); return; }
+    case "opt-apply": { const o = A.opts[+b.dataset.i]; Object.assign(C.layout, { park: o.park, w: o.w, floors: o.floors, unitMode: "width", plan: ["A", "B", "D"].includes(o.plan) ? o.plan : C.layout.plan }); changed(true); toast("已套用方案"); return; }
     case "fin-add": C.finance.items.push({ id: "i" + Date.now().toString(36), name: "新項目", method: "fixed", amount: 0 }); changed(true); return;
     case "fin-add-pocket": C.finance.items.push(b.dataset.v === "buy" ? { id: "acc" + Date.now().toString(36), name: "通路土地取得費", method: "fixed", amount: 0 } : { id: "rent" + Date.now().toString(36), name: "通路租金（年租 × 年數）", method: "fixed", amount: 0 }); changed(true); return;
     case "fin-del": C.finance.items.splice(+b.dataset.i, 1); changed(true); return;
