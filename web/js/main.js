@@ -547,9 +547,12 @@ LIVE.layMsg = () => {
 function optsTable() {
   if (!A.opts) return "";
   if (!A.opts.length) return `<p class="note">沒有排得下的方案。</p>`;
-  return `<div class="scroll"><table><thead><tr><th>方案</th><th class="n">戶數</th><th class="n">面寬</th><th class="n">層</th><th class="n">每戶坪數</th><th class="n">建蔽</th><th class="n">容積</th><th class="n">利潤中位</th><th></th></tr></thead><tbody>
-  ${A.opts.map((o, i) => `<tr><td>${PLAN[o.plan] ? PLAN[o.plan].replace(/（.*）/, "") : o.plan}・${PARK[o.park].label}${o.okAll ? "" : ` <span class="ng">不符</span>`}</td><td class="n">${o.n}</td><td class="n">${o.w} m</td><td class="n">${o.floors}</td><td class="n">${f2(o.perPing)}</td><td class="n">${f2(o.cover)}%</td><td class="n">${f2(o.farPct)}%</td><td class="n">${f0(o.profit)} 萬</td><td><button data-act="opt-apply" data-i="${i}">套用</button></td></tr>`).join("")}
-  </tbody></table></div>`;
+  // 一個方案一張卡片：標題＋利潤／關鍵數字／套用，手機上不必左右捲動
+  return `<ol class="opts">${A.opts.map((o, i) => `<li class="opt${i === 0 ? " best" : ""}">
+    <div class="o-head"><span class="o-rank">${i + 1}</span><div class="o-title"><b>${PLAN[o.plan] ? PLAN[o.plan].replace(/（.*）/, "") : o.plan}</b><span>${esc(PARK[o.park].label)}</span>${o.okAll ? "" : `<span class="ng">法規不符</span>`}</div>
+      <div class="o-profit"><small>利潤中位</small><b>${f0(o.profit)} 萬</b></div></div>
+    <dl class="o-stats"><div><dt>戶數</dt><dd>${o.n} 戶</dd></div><div><dt>面寬</dt><dd>${o.w} m</dd></div><div><dt>樓層</dt><dd>${o.floors} 層</dd></div><div><dt>每戶</dt><dd>${f2(o.perPing)} 坪</dd></div><div><dt>建蔽</dt><dd>${f2(o.cover)}%</dd></div><div><dt>容積</dt><dd>${f2(o.farPct)}%</dd></div></dl>
+    <button data-act="opt-apply" data-i="${i}">套用這個方案</button></li>`).join("")}</ol>`;
 }
 
 function tabLaw() {

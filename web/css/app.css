@@ -218,3 +218,18 @@ tr.sub td{border-top:0;padding-top:0}
   .c-amt b{font-size:18px}
   .c-del{justify-self:end;min-height:36px;padding:4px 14px;font-size:14px}
 }
+
+/* 方案比較：一個方案一張卡片 */
+.opts{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
+.opt{border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;gap:10px;background:var(--bg)}
+.opt.best{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset}
+.o-head{display:flex;gap:10px;align-items:flex-start}
+.o-rank{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--panel);font-weight:700;font-size:14px}
+.opt.best .o-rank{background:var(--acc);color:var(--bg)}
+.o-title{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.o-title b{font-size:15px}.o-title span{font-size:13px;color:var(--mute)}.o-title .ng{color:var(--ng);font-weight:700}
+.o-profit{text-align:right;flex:none}.o-profit small{display:block;font-size:12px;color:var(--mute)}.o-profit b{font-size:17px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.o-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:0}
+.o-stats div{background:var(--panel);border-radius:8px;padding:6px 8px}
+.o-stats dt{font-size:11.5px;color:var(--mute)}.o-stats dd{margin:0;font-weight:700;font-size:14.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.opt>button{justify-self:stretch}
