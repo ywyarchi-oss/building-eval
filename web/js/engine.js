@@ -2,6 +2,7 @@
 // 純計算，不碰畫面；網頁與自動測試共用
 import * as G from "./geom.js";
 import { laneWidthRequired, privateRoadWidth } from "./settings.js";
+import { findPlan, pickRule, planParkingCount } from "./zoning.js";
 
 export const PARK = {
   two: { label: "戶外 2 車", cars: 2, kind: "out" },
@@ -71,6 +72,11 @@ export function compute(C, S, over = {}) {
   const zones = [];      // {type:'road'|'setback'|'access'|'path', poly(凸), label}
   const bls = [];
   const urban = C.site.zoneType !== "nonurban";
+  // 土管要點範本（都市計畫區）
+  const plan = urban ? findPlan(C.site.county, C.site.planArea, S.planAreas || []) : null;
+  const pctx = { zone: C.site.zone, dev: !!C.site.devArea, base: R.ownArea };
+  const sbRule = plan ? pickRule(plan.setback, pctx) : null;
+  R.plan = plan; R.planCtx = pctx; R.planSetback = sbRule;
   if (C.bl.mode === "draw") {
     (C.bl.lines || []).forEach((l, k) => {
       const P = framePoly(l, all.map(p => p.poly), f => { let fr = 0; for (let j = 0; j < 200; j++) if (allR.inside(f.at(f.len * (j + .5) / 200, .02))) fr += f.len / 200; return fr; });
@@ -91,10 +97,10 @@ export function compute(C, S, over = {}) {
     (C.roads || []).forEach((rd, k) => {
       const es = bedges.filter(e => rd.edgeKeys && rd.edgeKeys.length ? rd.edgeKeys.includes(e.key) : e.label === rd.label);
       const sbInfo = roadSetback(rd, C, S, urban);
-      R.roads.push({ ...rd, ...sbInfo, frontage: es.reduce((s, e) => s + e.len, 0), edges: es.map(e => e.key) });
+      R.roads.push({ ...rd, ...sbInfo, setback: rd.setback == null || rd.setback === "" ? (sbRule ? sbRule.m : 0) : +rd.setback, setbackAuto: rd.setback == null || rd.setback === "", frontage: es.reduce((s, e) => s + e.len, 0), edges: es.map(e => e.key) });
       es.forEach(e => {
         const f = G.lineFrame(e.a, e.b, e.n);
-        const sb = sbInfo.sb, back = +rd.setback || 0;
+        const sb = sbInfo.sb, back = rd.setback == null || rd.setback === "" ? (sbRule ? sbRule.m : 0) : +rd.setback || 0;
         if (sb > 0) zones.push({ type: "road", poly: [f.at(0, -300), f.at(f.len, -300), f.at(f.len, sb), f.at(0, sb)], label: "道路退讓" });
         if (back > 0) zones.push({ type: "setback", poly: [f.at(0, sb), f.at(f.len, sb), f.at(f.len, sb + back), f.at(0, sb + back)], label: "退縮建築" });
         bls.push({ key: e.key, f, sb, t0: sb + back, frontage: e.len, onBuild: e.onBuild, road: k, label: rd.label, width: +rd.width || 0 });
@@ -207,10 +213,16 @@ export function compute(C, S, over = {}) {
   const pk = urban ? S.parking.urban : S.parking.nonurban;
   const pf = n * foot * floors - inA;
   const req1 = a => a <= pk.exempt ? 0 : Math.ceil((a - pk.exempt) / pk.per);
-  let legalPark;
-  if (+C.site.parkPerUnit > 0) legalPark = Math.ceil(n * +C.site.parkPerUnit);
-  else legalPark = S.parking.basis === "unit" ? n * req1(pf / Math.max(n, 1)) : req1(pf);
-  R.legalPark = legalPark;
+  let legalPark, parkLaw, parkSrc = pk.src;
+  const pRule = plan ? pickRule(plan.parking, pctx) : null;
+  if (+C.site.parkPerUnit > 0) { legalPark = Math.ceil(n * +C.site.parkPerUnit); parkLaw = `都市計畫書：每戶 ${C.site.parkPerUnit} 輛`; }
+  else if (pRule) {
+    legalPark = S.parking.basis === "unit" ? n * planParkingCount(pRule, pf / Math.max(n, 1)) : planParkingCount(pRule, pf);
+    if (pRule.perUnitMin) legalPark = Math.max(legalPark, n);
+    parkLaw = `土管：${pRule.first ? `${pRule.first} m² 以下 1 部，超過每 ${pRule.step} m² 加 1` : `每 ${pRule.step} m² 1 部，餘數超過 ${pRule.remainder} m² 加 1`}${pRule.perUnitMin ? "，且每戶至少 1" : ""}；${S.parking.basis === "unit" ? "每戶" : "整棟"}計 ⚠`;
+    parkSrc = `${plan.doc}（${plan.src}）`;
+  } else { legalPark = S.parking.basis === "unit" ? n * req1(pf / Math.max(n, 1)) : req1(pf); parkLaw = `${S.parking.basis === "unit" ? "每戶" : "整棟"}計 ⚠`; }
+  R.legalPark = legalPark; R.parkRule = pRule;
 
   const ck = (item, law, design, ok, src) => R.checks.push({ item, law, design, ok, src });
   const f2 = x => (+x).toFixed(2);
@@ -221,7 +233,14 @@ export function compute(C, S, over = {}) {
   ck("建蔽率", `${f2(R.coverMax)} m²（${C.site.bc}%）`, `${f2(R.bldA)} m²（${f2(R.base ? R.bldA / R.base * 100 : 0)}%）`, R.bldA <= R.coverMax + 1e-6, urban ? "都市計畫法臺灣省施行細則第 32 條／土管要點" : "非都市土地使用管制規則第 9 條");
   ck("容積率", `${f2(R.farMax)} m²（${C.site.far}%${bonus ? ` + 獎勵 ${C.site.bonus}%` : ""}）`, `${f2(R.farFloor)} m²（${f2(R.base ? R.farFloor / R.base * 100 : 0)}%）${inA && S.indoorParkingExemptFar ? `；已扣室內停車 ${f2(inA)} m² ⚠` : ""}${bal ? `；陽臺每層免計 ${f2(balEx)} m²／戶` : ""}`, R.farFloor <= R.farMax + 1e-6, "建築技術規則建築設計施工編第 161、162 條");
   if (bonus) ck("容積獎勵上限", `≤ ${S.bonusCap.urban * 100}%（1.2 倍法定容積）`, `${C.site.bonus}%`, bonus <= S.bonusCap.urban + 1e-9, S.bonusCap.src);
-  ck("法定停車", `${legalPark} 輛（${+C.site.parkPerUnit > 0 ? `都市計畫書：每戶 ${C.site.parkPerUnit} 輛` : `${S.parking.basis === "unit" ? "每戶" : "整棟"}計 ⚠`}）`, `${R.cars} 輛`, R.cars >= legalPark, pk.src);
+  ck("法定停車", `${legalPark} 輛（${parkLaw}）`, `${R.cars} 輛`, R.cars >= legalPark, parkSrc);
+  if (plan) {
+    const roadsSb = (R.roads || []).map(r => +r.setback || 0);
+    if (sbRule && C.bl.mode !== "draw") ck("土管退縮建築", `自道路境界線 ≥ ${sbRule.m} m${sbRule.note ? `（${sbRule.note}）` : ""}`, roadsSb.length ? roadsSb.map((v, i) => `${R.roads[i].label}：${v} m`).join("；") : "尚未設定臨路", roadsSb.length ? roadsSb.every(v => v >= sbRule.m - 1e-9) : null, `${plan.doc}（${plan.src}）`);
+    if (plan.yard && plan.yard.rear) ck("後院深度", `≥ ${plan.yard.rear} m`, `後側距地界 ${(+lay.rear || 0).toFixed(2)} m`, (+lay.rear || 0) >= plan.yard.rear - 1e-9, `${plan.doc}（${plan.src}）`);
+    if (plan.yard && plan.yard.front) { const fy = R.units.length ? Math.min(...R.units.map(u => u.yard)) : 0; const sbMin = (R.roads || []).length ? Math.min(...R.roads.map(r => +r.setback || 0)) : 0;
+      ck("前院深度", `≥ ${plan.yard.front} m`, R.units.length ? `建物前空地最小 ${fy.toFixed(2)} m（不含道路退縮${sbMin ? ` ${sbMin} m` : ""}）` : "—", !R.units.length ? null : fy >= plan.yard.front - 1e-9 ? true : sbMin > 0 && fy + sbMin >= plan.yard.front - 1e-9 ? null : false, `${plan.doc}（${plan.src}）`); }
+  }
   if (+lay.rear > 0) ck("建物後側距地界", `≥ ${f2(lay.rear)} m`, "每戶後側均已留設", true, S.unit.src);
   ck("退縮地、通路內停車", "不得設置", "車位均在退縮地與通路以外", true, "彰化縣都市設計審議原則／團隊規則");
   const arc = arcadeCheck(C, S, R);

@@ -37,11 +37,8 @@ export const DEFAULT_SETTINGS = {
     "苗栗縣": { lane: { kind: "len", short: 4, long: 6, single: 40, double: 80, industrial: 8 }, arcade: null, src: "苗栗縣建築管理自治條例第 6 條 ⚠" },
     "嘉義縣": { lane: { kind: "len", short: 4, long: 6, single: 40, double: 80, industrial: 8, outsideUrban: 6 }, arcade: null, src: "嘉義縣建築管理自治條例第 5 條 ⚠" }
   },
-  // 地區範本（都市計畫區退縮、建蔽、容積），等土管要點整理後陸續加入
-  planAreas: [
-    { county: "彰化縣", name: "彰化市", zones: { "住宅區": [60, 200], "住宅區(註)": [60, 140], "商業區": [80, 280], "乙種工業區": [70, 210] }, note: "整體開發地區：住宅區退 5 m、商業區退 6 m（臨道路 2 m 無遮簷人行步道），其他依自治條例 ⚠ 待官方核對", date: "109.06" },
-    { county: "彰化縣", name: "田尾園藝特定區", zones: { "住宅區": [60, 200], "商業區": [80, 320] }, note: "1,000 m² 以上住商及市地重劃區內基地退 4 m ⚠", date: "105.08.05" }
-  ],
+  // 自訂都市計畫區範本（內建範本在 zoning.js；名稱相同時以內建為準）
+  planAreas: [],
   market: { months: 12, newAge: 5, list: 10, report: 5, type: "透天厝" },
   finance: {
     items: [
