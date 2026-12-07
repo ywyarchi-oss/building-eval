@@ -290,3 +290,13 @@ button.link{border:0;background:transparent;padding:6px 0;min-height:36px;text-d
 .deal .bar{margin:0}
 .d-note{margin:0}
 .deal .link{justify-self:start}
+
+/* 行情單價比較條：直線＝單價中位數 */
+.d-cmp{display:flex;align-items:center;gap:8px}
+.d-cmp .bar.cmp{position:relative;flex:1;height:8px;border-radius:4px;min-width:0}
+.d-cmp .bar.cmp i{border-radius:4px}
+.d-cmp .bar.cmp.hi i{background:color-mix(in srgb,var(--amb) 70%,transparent)}
+.d-cmp .bar.cmp.lo i{background:color-mix(in srgb,var(--acc) 60%,transparent)}
+.d-cmp .bar.cmp s{position:absolute;top:-4px;bottom:-4px;width:2px;margin-left:-1px;background:var(--ink);border-radius:1px}
+.d-cmp>span{font-size:12.5px;white-space:nowrap;font-weight:700;min-width:7.5em;text-align:right}
+.d-cmp>span.hi{color:var(--amb)}.d-cmp>span.lo{color:var(--acc)}
