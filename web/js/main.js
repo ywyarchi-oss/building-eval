@@ -8,6 +8,7 @@ import { findParcel, findZone, findAdmin, MANUAL_LINKS } from "./lookup.js";
 import { pick as pickMarket, COUNTY_CODE, rocText } from "./market.js";
 import { drawAerial, LAYERS } from "./aerial.js";
 import { buildExport, standaloneSvg } from "./export.js";
+import { PLAN_AREAS, findPlan, pickRule } from "./zoning.js";
 
 const PDFJS = new URL("vendor/pdfjs/", document.baseURI).href;   // 相對於網頁，而不是這支程式
 let pdfjsLib = null;
@@ -400,8 +401,9 @@ const msgs = () => (A.R && A.R.msgs || []).map(m => `<p class="msg ${m.lv}">${es
 function tabSite() {
   const C = A.C, s = C.site, R = A.R;
   const lk = A.lookupMsg;
-  const plans = S.planAreas.filter(p => p.county === s.county);
-  const zoneList = Object.keys(s.zoneType === "nonurban" ? S.zoneDefaults.nonurban : (plans.find(p => p.name === s.planArea) || {}).zones || S.zoneDefaults.urban);
+  const plans = [...PLAN_AREAS, ...(S.planAreas || []).filter(e => !PLAN_AREAS.some(p => p.name === e.name))].filter(p => p.county === s.county);
+  const pa = s.zoneType !== "nonurban" ? findPlan(s.county, s.planArea, S.planAreas || []) : null;
+  const zoneList = Object.keys(s.zoneType === "nonurban" ? S.zoneDefaults.nonurban : pa && Object.keys(pa.zones).length ? pa.zones : S.zoneDefaults.urban);
   return `${msgs()}
   <div class="card"><h3>地籍圖謄本${C.cad ? `<span class="tag">${esc(C.cad.file || "")}</span>` : ""}</h3>
     ${C.cad && C.cad.meta ? `<p class="note">${esc([C.cad.meta.office, C.cad.meta.date && "核發 " + C.cad.meta.date, "比例尺 1/" + C.cad.meta.scale].filter(Boolean).join("・"))}${C.cad.meta.scaleFound ? "" : "（謄本上找不到比例尺，暫以 1/500 計算）"}</p>` : `<p class="note">還沒有謄本。上傳後系統會讀出地界與地號。</p>`}
@@ -434,15 +436,35 @@ function tabSite() {
   <div class="card"><h3>使用分區與強度${s.confirmed ? `<span class="tag ok">已確認</span>` : `<span class="tag auto">待確認</span>`}</h3>
     <div class="seg" style="margin-bottom:8px"><button aria-pressed="${s.zoneType !== "nonurban"}" data-act="set" data-f="site.zoneType" data-v="urban">都市計畫內</button><button aria-pressed="${s.zoneType === "nonurban"}" data-act="set" data-f="site.zoneType" data-v="nonurban">非都市土地</button></div>
     <div class="g2">
-      ${s.zoneType !== "nonurban" ? `<div><label>都市計畫區</label><input list="plist" data-f="site.planArea" value="${esc(s.planArea)}"><datalist id="plist">${plans.map(p => `<option>${esc(p.name)}</option>`).join("")}</datalist></div>` : ""}
-      <div><label>${s.zoneType === "nonurban" ? "使用地類別" : "使用分區"}</label><input list="zlist" data-f="site.zone" value="${esc(s.zone)}"><datalist id="zlist">${zoneList.map(z => `<option>${esc(z)}</option>`).join("")}</datalist></div>
+      ${s.zoneType !== "nonurban" ? `<div><label>都市計畫區</label><select data-f="site.planArea"><option value="">${plans.length ? "請選擇（或下方手動輸入）" : "此縣市尚無範本"}</option>${plans.map(p => `<option ${pa && pa.name === p.name ? "selected" : ""}>${esc(p.name)}</option>`).join("")}${s.planArea && !pa ? `<option selected>${esc(s.planArea)}</option>` : ""}</select></div>` : ""}
+      <div><label>${s.zoneType === "nonurban" ? "使用地類別" : "使用分區"}</label>${s.zoneType !== "nonurban" && pa && Object.keys(pa.zones).length ? `<select data-f="site.zone"><option value="">請選擇</option>${zoneList.map(z => `<option ${s.zone === z ? "selected" : ""}>${esc(z)}</option>`).join("")}${s.zone && !zoneList.includes(s.zone) ? `<option selected>${esc(s.zone)}</option>` : ""}</select>` : `<input list="zlist" data-f="site.zone" value="${esc(s.zone)}"><datalist id="zlist">${zoneList.map(z => `<option>${esc(z)}</option>`).join("")}</datalist>`}</div>
       <div><label>建蔽率 %</label><input type="number" data-f="site.bc" value="${esc(s.bc)}"></div>
       <div><label>容積率 %</label><input type="number" data-f="site.far" value="${esc(s.far)}"></div>
       <div><label>容積獎勵 %（無則 0）</label><input type="number" data-f="site.bonus" value="${esc(s.bonus)}"></div>
       <div><label>都市計畫書停車規定（每戶輛數，0＝依技術規則 §59）</label><input type="number" step="0.5" data-f="site.parkPerUnit" value="${esc(s.parkPerUnit)}"></div>
     </div>
-    ${(() => { const pa = plans.find(p => p.name === s.planArea); return pa ? `<p class="note">範本：${esc(pa.name)}（${esc(pa.date)}）${esc(pa.note)}</p>` : `<p class="note">${esc(S.zoneDefaults.src)}。查詢結果僅供參考，正式依據為縣市政府核發的土地使用分區證明。</p>`; })()}
+    ${s.zoneType !== "nonurban" ? `<label style="display:flex;gap:8px;align-items:center;margin-top:10px;color:var(--ink)"><input type="checkbox" data-f="site.devArea" ${s.devArea ? "checked" : ""}>位於區段徵收／市地重劃（尚未配地）或 1,000 m² 以上整體開發地區</label>` : ""}
+    ${pa ? planBox(pa, s, R) : s.zoneType !== "nonurban" ? `<p class="note">${esc(S.zoneDefaults.src)}。查詢結果僅供參考，正式依據為縣市政府核發之土地使用分區證明。</p>` : `<p class="note">${esc(S.zoneDefaults.src)}</p>`}
     <label style="display:flex;gap:8px;align-items:center;margin-top:8px;color:var(--ink)"><input type="checkbox" data-f="site.confirmed" ${s.confirmed ? "checked" : ""}>我已確認分區、建蔽率、容積率</label>
+  </div>`;
+}
+
+// 土管範本摘要：適用的退縮、停車規定與疑義
+function planBox(pa, s, R) {
+  const ctx = R && R.planCtx || { zone: s.zone, dev: !!s.devArea, base: 0 };
+  const sb = pickRule(pa.setback, ctx), pk = pickRule(pa.parking, ctx);
+  const z = pa.zones[s.zone];
+  return `<div class="planbox-info">
+    <p class="pi-title"><b>依土管要點</b>：${esc(pa.doc)}${pa.date ? `（${esc(pa.date)}）` : ""}</p>
+    <ul>
+      <li>${z ? `${esc(s.zone)}：建蔽率 ${z[0]}%、容積率 ${z[1]}%` : s.zone ? `${esc(s.zone)} 不在範本內，請手動輸入建蔽率、容積率` : "請選擇使用分區"}</li>
+      <li>退縮：${sb ? `自道路境界線 ${sb.m} m${sb.note ? `（${esc(sb.note)}）` : ""}${A.C.bl.mode === "draw" ? "；目前是手畫建築線，請把線畫在退縮後的位置，或改用「依道路推估」" : "，已自動帶入「建築線」頁道路"}` : (pa.setback || []).length ? "本基地條件不適用要點退縮規定，依建築管理自治條例" : "要點未規定，依建築管理自治條例"}</li>
+      <li>停車：${pk ? (pk.first ? `${pk.first} m² 以下 1 部，超過每 ${pk.step} m² 加 1 部` : `每 ${pk.step} m² 1 部，餘數超過 ${pk.remainder} m² 加 1 部`) + (pk.perUnitMin ? "，且每戶至少 1 部" : "") + (pk.note ? `（${esc(pk.note)}）` : "") : "依建築技術規則第 59 條"}</li>
+      ${pa.yard ? `<li>${[pa.yard.front && `前院 ≥ ${pa.yard.front} m`, pa.yard.rear && `後院 ≥ ${pa.yard.rear} m`].filter(Boolean).join("、")}</li>` : ""}
+      ${(pa.notes || []).map(n => `<li>${esc(n)}</li>`).join("")}
+    </ul>
+    ${(pa.check || []).length ? `<p class="msg mid">⚠ ${pa.check.map(esc).join("；")}</p>` : ""}
+    <p class="note">出處：${esc(pa.src)}。初步評估用，正式依據為縣市政府核發之土地使用分區證明與現行計畫書。</p>
   </div>`;
 }
 
@@ -488,7 +510,7 @@ function tabBL() {
           ${rd.type === "existing" ? `<div><label>巷道長度 m</label><input type="number" data-f="road.laneLength" data-k="${k}" value="${esc(rd.laneLength ?? "")}" placeholder="不知道就空白"></div>
           <div><label>出口</label><select data-f="road.exits" data-k="${k}"><option value="1" ${+rd.exits !== 2 ? "selected" : ""}>單向出口</option><option value="2" ${+rd.exits === 2 ? "selected" : ""}>雙向出口</option></select></div>
           <div><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-f="road.industrial" data-k="${k}" ${rd.industrial ? "checked" : ""}>位於工業區</label></div>` : ""}
-          <div><label>退縮建築 m（土管要點）</label><input type="number" step="0.1" data-f="road.setback" data-k="${k}" value="${esc(rd.setback || 0)}"></div>
+          <div><label>退縮建築 m（土管要點）${rd.setback == null || rd.setback === "" ? `<span class="tag auto">自動</span>` : ""}</label><input type="number" step="0.1" data-f="road.setback" data-k="${k}" value="${rd.setback == null || rd.setback === "" ? "" : esc(rd.setback)}" placeholder="${R && R.planSetback ? `依土管 ${R.planSetback.m}` : "0"}"></div>
         </div>
         <p class="note">${esc(info.why || "")}${info.sb > 0 ? `　→ 推估建築線退 ${f2(info.sb)} m` : ""}</p>
         <div class="seg"><button class="warn" data-act="road-del" data-k="${k}">移除這條道路</button></div></div>`;
@@ -767,7 +789,7 @@ function renderSettings() {
   <div class="card"><h3>縣市規定與都市計畫區範本（進階）</h3>
     <p class="note">現有巷道退讓、騎樓、各都市計畫區建蔽率／容積率。格式為 JSON；整理好的土管要點請交給 Claude 轉成這裡的格式。</p>
     <label>縣市規定</label><textarea id="jsCounties" rows="8" style="font-family:monospace;font-size:13px">${esc(JSON.stringify(s.counties, null, 1))}</textarea>
-    <label style="margin-top:8px">都市計畫區範本</label><textarea id="jsPlans" rows="8" style="font-family:monospace;font-size:13px">${esc(JSON.stringify(s.planAreas, null, 1))}</textarea>
+    <label style="margin-top:8px">自訂都市計畫區範本（內建 ${PLAN_AREAS.length} 個彰化縣範本以外；名稱相同時以內建為準）</label><textarea id="jsPlans" rows="8" style="font-family:monospace;font-size:13px">${esc(JSON.stringify(s.planAreas, null, 1))}</textarea>
     <div class="seg" style="margin-top:8px"><button class="pri" data-act="set-json">儲存進階設定</button><button class="warn" data-act="set-reset">全部恢復預設值</button></div></div>
   <div class="card"><h3>資料備份</h3><div class="seg"><button data-act="export">匯出全部（案件＋設定）</button></div></div>`;
 }
@@ -855,7 +877,7 @@ document.addEventListener("click", async e => {
         const cnt = {}; es.forEach(x => { if (x.label !== "?") cnt[x.label] = (cnt[x.label] || 0) + x.len; });
         const lab = Object.keys(cnt).sort((a, b2) => cnt[b2] - cnt[a])[0] || e.label;
         rd = C.roads.find(r => r.label === lab);
-        if (!rd) { rd = { label: lab, type: C.site.zoneType === "nonurban" ? "nonurban" : "plan", width: 6, setback: 0, exits: 1, edgeKeys: [] }; C.roads.push(rd); }
+        if (!rd) { rd = { label: lab, type: C.site.zoneType === "nonurban" ? "nonurban" : "plan", width: 6, setback: null, exits: 1, edgeKeys: [] }; C.roads.push(rd); }
       }
       const same = es.length === 1 ? A.R.bedges.filter(x => x.label === e.label && x.label !== "?").map(x => x.key) : [];
       rd.edgeKeys = [...new Set([...rd.edgeKeys, ...(same.length ? same : es.map(x => x.key))])];
@@ -936,7 +958,7 @@ function applyField(t, f) {
   else setPath(C, f, v);
   if (f.startsWith("site.") && ["site.county", "site.town", "site.section", "site.landnos"].includes(f)) C.site.lookup = null;
   if (f === "site.planArea" || f === "site.zone") {
-    const pa = S.planAreas.find(p => p.county === C.site.county && p.name === C.site.planArea);
+    const pa = findPlan(C.site.county, C.site.planArea, S.planAreas || []);
     const z = pa && pa.zones[C.site.zone] || (C.site.zoneType === "nonurban" ? S.zoneDefaults.nonurban : S.zoneDefaults.urban)[C.site.zone];
     if (z) { C.site.bc = z[0]; C.site.far = z[1]; }
   }
@@ -964,7 +986,7 @@ async function doLookup() {
   else if (z.ok && z.urban) {
     s.zoneType = "urban"; if (z.zone) s.zone = String(z.zone); if (z.plan) s.planArea = String(z.plan);
     if (z.bc) s.bc = parseFloat(z.bc); if (z.far) s.far = parseFloat(z.far);
-    if (!z.bc || !z.far) { const pa = S.planAreas.find(p => p.county === s.county && p.name === s.planArea); const d = pa && pa.zones[s.zone] || S.zoneDefaults.urban[s.zone]; if (d) { if (!z.bc) s.bc = d[0]; if (!z.far) s.far = d[1]; } }
+    if (!z.bc || !z.far) { const pa = findPlan(s.county, s.planArea, S.planAreas || []); const d = pa && pa.zones[s.zone] || S.zoneDefaults.urban[s.zone]; if (d) { if (!z.bc) s.bc = d[0]; if (!z.far) s.far = d[1]; } }
     html += `<br>使用分區：<b>${esc(z.zone)}</b>${z.plan ? `（${esc(z.plan)}）` : ""}${z.bc ? `，建蔽 ${esc(z.bc)}` : ""}${z.far ? `，容積 ${esc(z.far)}` : ""}。<details><summary>原始資料</summary><pre style="white-space:pre-wrap;font-size:12px">${esc(JSON.stringify(z.attrs, null, 1))}</pre></details>`;
   } else if (z.ok && !z.skip) { s.zoneType = "nonurban"; html += `<br>${esc(z.why)}，請手動選擇使用分區與使用地類別。`; }
   else if (!z.ok) html += `<br>分區查詢：${esc(z.why)}`;

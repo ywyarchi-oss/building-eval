@@ -10,6 +10,7 @@ import { DEFAULT_SETTINGS } from "../web/js/settings.js";
 import { pick, roadOf } from "../web/js/market.js";
 import { parseCsv } from "../scripts/lib.mjs";
 import { buildExport, standaloneSvg, SCHEMA } from "../web/js/export.js";
+import { PLAN_AREAS, findPlan, planParkingCount } from "../web/js/zoning.js";
 
 const DIR = path.dirname(new URL(import.meta.url).pathname);
 const S = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
@@ -226,6 +227,27 @@ console.log("手畫通路平移與自動微調");
   const C2 = JSON.parse(JSON.stringify(C)); C2.bl.lines = [{ pts: [[30, 0], [34, 64]], flip: false, type: "setback" }]; C2.layout.paths = [[[31, 16], [0.5, 16]]];
   const q = shiftPath(C2.layout.paths[0], 3, pathAnchors(compute(C2, S), C2.layout.paths, 0));
   ok("斜的建築線：平移後起點沿通路方向重新接回建築線", Math.abs(q[0][0] - (30 + 4 * q[0][1] / 64)) < 1e-6 && Math.abs(Math.abs(q[0][1] - 16) - 3) < 1e-6, JSON.stringify(q));
+}
+
+console.log("土管要點範本（彰化縣 20 份）");
+{
+  ok("範本數量與基本數值", PLAN_AREAS.length >= 19 && findPlan("彰化縣", "永靖").zones["住宅區"].join() === "60,200" && findPlan("彰化縣", "高速鐵路彰化車站特定區").zones["第一種住宅區"].join() === "50,140");
+  ok("名稱比對取最長：田尾園藝特定區計畫 ≠ 田尾", findPlan("彰化縣", "變更田尾園藝特定區計畫").name === "田尾園藝特定區" && findPlan("彰化縣", "田尾都市計畫").name === "田尾" && findPlan("彰化縣", "員林都市計畫（整體開發單元1～10）").name.includes("整體開發"));
+  ok("停車算法：250/150", planParkingCount({ first: 250, step: 150 }, 250) === 1 && planParkingCount({ first: 250, step: 150 }, 251) === 2 && planParkingCount({ first: 250, step: 150 }, 550) === 3 && planParkingCount({ first: 250, step: 150 }, 551) === 4);
+  ok("停車算法：高鐵 150 餘 75", planParkingCount({ step: 150, remainder: 75 }, 225) === 1 && planParkingCount({ step: 150, remainder: 75 }, 226) === 2 && planParkingCount({ step: 150, remainder: 75 }, 60) === 1);
+  const C = caseFrom(fx("1434"));
+  Object.assign(C.site, { county: "彰化縣", zoneType: "urban", planArea: "永靖", zone: "住宅區", bc: 60, far: 200 });
+  C.roads = [{ label: "1376", type: "plan", width: 6, edgeKeys: [], setback: null }];
+  const R1 = compute(C, S);
+  ok("永靖：基地 ≥ 1,000 m² 自動退縮 5 m、停車依土管", R1.planSetback && R1.planSetback.m === 5 && R1.roads[0].setback === 5 && R1.roads[0].setbackAuto && R1.checks.some(c => c.item === "法定停車" && c.law.includes("土管")), R1.roads[0].setback);
+  C.roads[0].setback = 2;
+  const R2 = compute(C, S);
+  ok("手動改退縮 2 m → 法規檢討「土管退縮建築」不符", R2.roads[0].setback === 2 && R2.checks.find(c => c.item === "土管退縮建築").ok === false);
+  Object.assign(C.site, { planArea: "二林" }); C.roads[0].setback = null;
+  const R3 = compute(C, S);
+  ok("二林：要點未規定退縮 → 0 m、停車依技術規則", !R3.planSetback && R3.roads[0].setback === 0 && !R3.parkRule);
+  Object.assign(C.site, { planArea: "員林都市計畫（整體開發單元1～10）", zone: "住宅區" }); C.layout.rear = 1;
+  ok("員林整體開發單元：後院 1.5 m 檢討", compute(C, S).checks.find(c => c.item === "後院深度").ok === false);
 }
 
 // 選擇性：直接讀 PDF
