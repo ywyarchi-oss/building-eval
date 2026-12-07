@@ -633,7 +633,10 @@ function tabMkt() {
     <div class="g2"><div><label>鄉鎮市區</label><input data-f="site.town" value="${esc(C.site.town)}"></div><div><label>臨路路名（同路段優先，例：溪南街）</label><input data-f="site.road" value="${esc(C.site.road || "")}"></div></div>
     <div id="mktBody">${code ? `<p class="note">載入中…</p>` : `<p class="msg mid">請先在「基地」頁選擇縣市。</p>`}</div></div>
     <div class="card"><h3>手動新增（新建案開價等）</h3>
-      <table><tbody>${(C.market.manual || []).map((m, i) => `<tr><td>${esc(m.name)}</td><td class="n">${f0(m.total)} 萬</td><td class="n">${m.unit ? f2(m.unit) + " 萬/坪" : ""}</td><td>${esc(m.note || "")}</td><td><button class="warn" data-act="mk-del" data-i="${i}">刪除</button></td></tr>`).join("")}</tbody></table>
+      <ul class="deals">${(C.market.manual || []).map((m, i) => `<li class="deal"><div class="d-body">
+        <div class="d-top"><b class="d-name">${esc(m.name)}</b><b class="d-total">${f0(m.total)} 萬</b></div>
+        ${m.unit || m.note ? `<div class="d-addr">${m.unit ? `${f2(m.unit)} 萬/坪` : ""}${m.unit && m.note ? "・" : ""}${esc(m.note || "")}</div>` : ""}
+        <button class="link warn" data-act="mk-del" data-i="${i}">刪除</button></div></li>`).join("")}</ul>
       <div class="g3" style="margin-top:8px"><div><label>名稱／地址</label><input id="mkName"></div><div><label>總價（萬）</label><input id="mkTotal" type="number"></div><div><label>單價（萬／坪）</label><input id="mkUnit" type="number" step="0.01"></div></div>
       <div style="margin-top:8px"><label>備註（例：開價、含車位、有增建）</label><input id="mkNote"></div>
       <button style="margin-top:8px" data-act="mk-add">加入</button>
@@ -689,9 +692,16 @@ async function loadMarket() {
       <div class="kpi"><b>${m.count} 筆</b><span>${esc(C.site.town)}近 ${S.market.months} 個月透天（同路段 ${m.sameRoad} 筆）</span></div>
       <div class="kpi"><b>${f2(m.stats.unitMedian)}</b><span>建坪單價中位（萬／坪）</span></div>
       <div class="kpi"><b>${m.stats.newCount ? f2(m.stats.newUnitMedian) : "—"}</b><span>屋齡 ${S.market.newAge} 年內單價中位（${m.stats.newCount} 筆）</span></div></div>
-    <div class="scroll"><table><thead><tr><th>報告</th><th>成交</th><th>地址</th><th class="n">總價</th><th class="n">建坪單價</th><th class="n">建坪</th><th class="n">地坪</th><th class="n">屋齡</th><th></th></tr></thead><tbody>
-    ${m.list.map(r => `<tr class="${r.age != null && r.age <= S.market.newAge ? "new" : ""}"><td><input type="checkbox" data-act="mk-pick" data-id="${esc(r.id)}" ${C.market.picks.includes(r.id) ? "checked" : ""} aria-label="放進報告"></td><td>${rocText(r.date)}</td><td>${esc(r.addr)}${r.note ? `<div class="note">${esc(r.note)}</div>` : ""}</td><td class="n">${f0(r.total)} 萬</td><td class="n">${f2(r.unit)}</td><td class="n">${f2(r.bldg)}</td><td class="n">${f2(r.land)}</td><td class="n">${r.age != null ? r.age + " 年" : "—"}</td><td><div class="bar"><i style="width:${(r.unit / mx * 100).toFixed(1)}%"></i></div></td></tr>`).join("") || `<tr><td colspan="9" class="note">查無資料</td></tr>`}
-    </tbody></table></div>
+    <p class="note" style="margin-top:12px">勾選的案例會放進報告。綠色標籤為屋齡 ${S.market.newAge} 年內的新屋。</p>
+    <ul class="deals">${m.list.map(r => { const isNew = r.age != null && r.age <= S.market.newAge;
+      return `<li class="deal${isNew ? " new" : ""}"><label class="d-pick"><input type="checkbox" data-act="mk-pick" data-id="${esc(r.id)}" ${C.market.picks.includes(r.id) ? "checked" : ""} aria-label="放進報告"></label>
+      <div class="d-body">
+        <div class="d-top"><span class="d-date">${rocText(r.date)}</span>${isNew ? `<span class="d-tag">新屋</span>` : ""}<b class="d-total">${f0(r.total)} 萬</b></div>
+        <div class="d-addr">${esc(String(r.addr).replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)))}</div>
+        <div class="d-stats"><span><small>建坪單價</small><b>${f2(r.unit)}</b> 萬/坪</span><span><small>建坪</small><b>${f2(r.bldg)}</b></span><span><small>地坪</small><b>${f2(r.land)}</b></span><span><small>屋齡</small><b>${r.age != null ? r.age : "—"}</b>${r.age != null ? " 年" : ""}</span></div>
+        <div class="bar"><i style="width:${(r.unit / mx * 100).toFixed(1)}%"></i></div>
+        ${r.note ? `<div class="note d-note">${esc(r.note)}</div>` : ""}
+      </div></li>`; }).join("") || `<li class="note">查無資料</li>`}</ul>
     ${m.stats.newCount ? `<button style="margin-top:8px" data-act="mk-price" data-lo="${m.stats.newUnitMin}" data-hi="${m.stats.newUnitMax}">用新屋單價帶入售價（${f2(m.stats.newUnitMin)}～${f2(m.stats.newUnitMax)} 萬／坪）</button>` : ""}
     <p class="note">資料：內政部不動產交易實價查詢服務網開放資料，系統整理日期 ${esc(data.updated || "")}。已排除親友、員工等特殊關係交易。門牌為去識別化區段，以路名比對接近程度。</p>`;
 }
