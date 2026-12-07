@@ -74,12 +74,12 @@ function renderList() {
   $("app").innerHTML = `
   <div class="card"><h3>新案件</h3>
     <div class="drop" id="drop"><p style="margin:0 0 8px">把<b>地籍圖謄本 PDF</b> 拖到這裡，或</p>
-    <label style="display:inline-block"><input type="file" id="newPdf" accept="application/pdf" hidden><span class="pri" style="display:inline-block;padding:8px 14px;border-radius:8px;background:var(--ink);color:var(--bg);cursor:pointer">選擇謄本 PDF</span></label>
+    <label style="display:inline-block"><input type="file" id="newPdf" accept="application/pdf" hidden><span class="pri" style="display:inline-block;padding:8px 14px;border-radius:8px;background:var(--acc);color:var(--on-acc);font-weight:700;cursor:pointer">選擇謄本 PDF</span></label>
     <button data-act="new-blank" style="margin-left:6px">不用謄本，先建空白案件</button></div>
     <p class="note">系統直接讀取電子謄本的向量地界與地號，著色的宗地會自動成為基地。</p></div>
   <div class="card"><h3>案件（${L.length}）<span class="tag">只存在這台裝置</span></h3>
-    <div class="list">${L.length ? L.map(c => `<div class="caseitem"><div><b>${esc(c.name)}</b><div class="note">${esc(c.place || "尚未輸入地號")}${c.n != null ? `・${c.n} 戶` : ""}・更新 ${esc((c.updated || "").slice(0, 16).replace("T", " "))}</div></div>
-      <div class="seg"><button class="pri" data-act="open" data-id="${c.id}">開啟</button><button data-act="dup" data-id="${c.id}">複製</button><button class="warn" data-act="del" data-id="${c.id}">刪除</button></div></div>`).join("") : `<p class="note">還沒有案件。</p>`}</div>
+    <div class="list">${L.length ? L.map(c => `<div class="caseitem"><button class="ci-open" data-act="open" data-id="${c.id}"><b>${esc(c.name)}</b><span class="note">${esc(c.place || "尚未輸入地號")}${c.n != null ? `・${c.n} 戶` : ""}・更新 ${esc((c.updated || "").slice(0, 16).replace("T", " "))}</span></button>
+      <button class="ci-more" data-act="case-menu" data-id="${c.id}" aria-label="${esc(c.name)} 的更多動作">⋯</button></div>`).join("") : `<p class="note">還沒有案件。</p>`}</div>
     <div class="seg" style="margin-top:12px"><button data-act="export">匯出全部（備份）</button><label style="margin:0"><input type="file" id="importFile" accept="application/json" hidden><span style="display:inline-block;border:1px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer">匯入備份</span></label></div>
     <p class="note">換電腦或手機時：在舊裝置按「匯出全部」，到新裝置按「匯入備份」。</p></div>`;
   const drop = $("drop");
@@ -174,7 +174,7 @@ function renderKpis() {
     [R.ok ? `${R.checks.filter(c => c.ok === false).length} 項` : "—", "法規不符", R.ok && R.checks.some(c => c.ok === false)],
     [R.ok && R.n ? `${f0(mid)} 萬` : "—", "預估利潤（中位）", R.ok && R.n && mid < 0]
   ];
-  $("kpis").innerHTML = k.map(x => `<div class="kpi${x[2] ? " warn" : ""}"><b>${x[0]}</b><span>${x[1]}</span></div>`).join("");
+  $("kpis").innerHTML = k.filter((x, i) => !(i === 2 && x[0] === "—")).map(x => `<div class="kpi${x[2] ? " warn" : ""}"><b>${x[0]}</b><span>${x[1]}</span></div>`).join("");
   const mk = $("mapkpi");
   if (mk) mk.innerHTML = `<span class="${k[0][2] ? "warn" : ""}"><b>${k[0][0]}</b></span><span class="${k[3][2] ? "warn" : ""}">法規不符 <b>${k[3][0]}</b></span><span class="${k[4][2] ? "warn" : ""}">利潤 <b>${k[4][0]}</b></span>`;
 }
@@ -411,11 +411,12 @@ function tabSite() {
     ${A.mode === "trace" ? `<p class="msg mid">在地圖上依序點基地的角點（會吸附到地界線端點），點完按「完成描繪」。</p>` : ""}
   </div>
   ${C.parcels.length ? `<div class="card"><h3>土地<span class="tag">點選用途</span></h3>
-    <div class="scroll"><table><thead><tr><th>地號</th><th class="n">圖面面積</th><th class="n">登記面積 m²</th><th>用途</th><th></th></tr></thead><tbody>
-    ${C.parcels.map((p, i) => `<tr><td><b>${esc(p.no)}</b></td><td class="n">${f2(G.area(p.poly))} m²</td><td><input style="width:110px" type="number" step="0.01" data-f="parcel.regArea" data-i="${i}" value="${esc(p.regArea)}" placeholder="謄本未載"></td>
-      <td><select data-f="parcel.role" data-i="${i}">${Object.entries(ROLE).map(([k, t]) => `<option value="${k}" ${p.role === k ? "selected" : ""}>${t}</option>`).join("")}</select></td>
-      <td><button class="warn" data-act="parcel-del" data-i="${i}" aria-label="刪除">刪除</button></td></tr>`).join("")}
-    </tbody></table></div>
+    <div class="items">${C.parcels.map((p, i) => `<div class="item parcel">
+      <div class="p-no"><b>${esc(p.no)}</b><span class="note">圖面 ${areaTxt(G.area(p.poly))}</span></div>
+      <button class="p-del warn" data-act="parcel-del" data-i="${i}" aria-label="刪除 ${esc(p.no)}">刪除</button>
+      <div class="p-role"><label>用途</label><select data-f="parcel.role" data-i="${i}">${Object.entries(ROLE).map(([k, t]) => `<option value="${k}" ${p.role === k ? "selected" : ""}>${t}</option>`).join("")}</select></div>
+      <div class="p-reg"><label>登記面積 m²</label><input type="number" inputmode="decimal" step="0.01" data-f="parcel.regArea" data-i="${i}" value="${esc(p.regArea)}" placeholder="謄本未載"></div>
+    </div>`).join("")}</div>
     <p class="note">基地不臨路（袋地）時：把通路用的鄰地設成「購買作私設通路」或「承租作通路」，系統會檢討通路寬度，不足時從主基地讓出。購買整筆鄰地合併，請選「購買整筆併入」（謄本要一起申請該地號）。</p>
     ${R && R.ok ? `<p class="msg">基地面積 ${areaTxt(R.ownArea)}${R.roadZoneArea > 0 ? `，扣除道路退讓 ${areaTxt(R.roadZoneArea)}，計算用 ${areaTxt(R.base)}` : ""}</p>` : ""}
   </div>` : ""}
@@ -494,9 +495,11 @@ function tabBL() {
     });
   } else {
     h += `<div class="card"><h3>手畫建築線</h3>
-      <div class="seg"><button aria-pressed="${A.mode === "bl"}" data-act="mode" data-v="bl">${A.mode === "bl" ? "畫線中（點圖）" : "開始畫線"}</button><button data-act="bl-done" ${A.mode === "bl" && A.cur && A.cur.length >= 2 ? "" : "disabled"}>完成這條線</button><button data-act="bl-undo">取消上一點</button><button class="warn" data-act="bl-clear">全部清除</button></div>
-      <table style="margin-top:8px"><tbody>${(C.bl.lines || []).map((l, i) => `<tr><td><b style="color:var(--red)">${i + 1}</b></td><td>${f2(linePts(l).slice(1).reduce((t, q, j) => t + G.dist(q, linePts(l)[j]), 0))} m${linePts(l).length > 2 ? `<div class="note">${linePts(l).length} 點・${linePts(l).length - 2} 個轉折</div>` : ""}</td>
-        <td><div class="seg"><button data-act="line-type" data-i="${i}">${l.type === "road" ? "退讓道路（不計基地）" : "退縮建築（計入基地）"}</button><button data-act="line-flip" data-i="${i}">翻轉</button><button class="warn" data-act="line-del" data-i="${i}">刪除</button></div></td></tr>`).join("")}</tbody></table>
+      ${A.mode === "bl" ? `<p class="msg mid">畫線中：在地圖上點各點，用地圖下方的按鈕完成或結束。</p>` : `<button class="pri" data-act="mode" data-v="bl">${(C.bl.lines || []).length ? "再畫一條建築線" : "開始畫建築線"}</button>`}
+      <div class="items" style="margin-top:10px">${(C.bl.lines || []).map((l, i) => { const P = linePts(l), len = P.slice(1).reduce((t, q, j) => t + G.dist(q, P[j]), 0);
+        return `<div class="item line"><div class="l-head"><b class="l-no">${i + 1}</b><span>${f2(len)} m${P.length > 2 ? `<span class="note">・${P.length} 點・${P.length - 2} 個轉折</span>` : ""}</span><button class="l-del warn" data-act="line-del" data-i="${i}" aria-label="刪除建築線 ${i + 1}">刪除</button></div>
+        <div class="seg"><button aria-pressed="${l.type !== "road"}" data-act="line-type" data-i="${i}" ${l.type !== "road" ? "disabled" : ""}>退縮建築（計入基地）</button><button aria-pressed="${l.type === "road"}" data-act="line-type" data-i="${i}" ${l.type === "road" ? "disabled" : ""}>退讓道路（不計基地）</button><button data-act="line-flip" data-i="${i}">⇄ 翻轉道路側</button></div></div>`; }).join("")}</div>
+      ${(C.bl.lines || []).length > 1 ? `<button class="link warn" data-act="bl-clear">全部清除</button>` : ""}
       <p class="note">「退讓道路」：外側土地變成道路，不計入基地面積；「退縮建築」：仍計入基地，但不可蓋建物、不可停車。</p></div>`;
   }
   if (R && R.ok && R.bls.length > 1) {
@@ -510,6 +513,7 @@ function tabLay() {
   const res = R && R.res || {};
   return `${msgs()}
   <div class="card"><h3>分戶</h3>
+    <div data-live="layMsg"></div>
     <div class="row"><label>配置方式</label><div class="seg">${Object.entries(PLAN).map(([k, t]) => `<button aria-pressed="${L.plan === k}" data-act="set" data-f="layout.plan" data-v="${k}">${t}</button>`).join("")}</div><span></span></div>
     ${L.plan === "D" ? `<div class="pop"><b>手畫私設通路</b>：依序點通路中心線（起點在建築線上，或接在另一條通路上），可轉折、可畫多條。
       <div class="seg" style="margin-top:8px"><button aria-pressed="${A.mode === "path"}" data-act="path-new">新增一條通路</button><button data-act="path-done" ${A.mode === "path" && A.cur && A.cur.length >= 2 ? "" : "disabled"}>完成這條</button><button data-act="path-undo">取消上一點</button><button class="warn" data-act="path-clear">清除通路</button></div>
@@ -518,13 +522,14 @@ function tabLay() {
         <tr class="sub"><td colspan="4"><div class="nudge"><span>平移</span>${[[1, .5], [1, .1], [-1, .1], [-1, .5]].map(([sg, d]) => `<button data-act="path-nudge" data-i="${i}" data-d="${sg * d}" aria-label="通路 ${i + 1} 往${sg > 0 ? up.t : dn.t}移 ${d} m">${sg > 0 ? up.a : dn.a} ${d}</button>`).join("")}</div></td></tr>`; }).join("")}</tbody></table>
       ${(L.paths || []).length ? `<button class="pri" data-act="path-opt" style="margin-top:8px">自動微調通路位置（找戶數最多）</button>
       <p class="note">手畫的位置差幾十公分，就可能少排一整排。可用箭頭逐次平移 0.1／0.5 m，或按「自動微調」：每條通路前後各試 3 m，找戶數最多、移動最少的位置。起點會沿通路方向重新接回建築線（或另一條通路）。</p>` : ""}</div>` : ""}
-    <div class="row"><label>分戶方式</label><div class="seg"><button aria-pressed="${L.unitMode !== "count"}" data-act="set" data-f="layout.unitMode" data-v="width">指定面寬</button><button aria-pressed="${L.unitMode === "count"}" data-act="set" data-f="layout.unitMode" data-v="count">指定戶數</button></div><span></span></div>
     ${L.unitMode === "count" ? `<div class="row"><label>戶數</label><input type="number" min="1" data-f="layout.count" value="${esc(L.count)}"><output data-live="countW"></output></div>` : `<div class="row"><label>每戶面寬</label><input type="range" min="${S.unit.wMin}" max="${S.unit.wMax}" step="0.1" data-f="layout.w" value="${L.w}"><output data-live="w"></output></div>`}
     <div class="row"><label>每戶建築面積</label><input type="range" min="28" max="80" step="1" data-f="layout.foot" value="${L.foot}"><output data-live="foot"></output></div>
     <div class="row"><label>樓層</label><div class="seg">${[3, 4, 5].map(n => `<button aria-pressed="${+L.floors === n}" data-act="set" data-f="layout.floors" data-v="${n}">${n} 層</button>`).join("")}</div><span></span></div>
+    <div class="row"><label>車位</label><div class="seg"><button aria-pressed="${L.park === "auto"}" data-act="set" data-f="layout.park" data-v="auto">自動</button>${Object.entries(PARK).map(([k, p]) => `<button aria-pressed="${L.park === k}" data-act="set" data-f="layout.park" data-v="${k}">${p.label}</button>`).join("")}</div><span></span></div>
+    <details class="adv" ${A.advOpen ? "open" : ""}><summary><b>進階設定</b><span class="note">${[L.unitMode === "count" ? `指定 ${L.count} 戶` : "指定面寬", (L.anchor || "rear") === "rear" ? "保留前院" : "緊接車位", L.allLines != null && !+L.allLines ? "只沿主要臨路" : "全部建築線", `後側 ${f2(L.rear)} m`, +L.pw > 0 ? `通路 ${L.pw} m` : "", +L.balcony > 0 ? `陽臺 ${L.balcony} m²` : ""].filter(Boolean).join("・")}</span></summary>
+    <div class="row"><label>分戶方式</label><div class="seg"><button aria-pressed="${L.unitMode !== "count"}" data-act="set" data-f="layout.unitMode" data-v="width">指定面寬</button><button aria-pressed="${L.unitMode === "count"}" data-act="set" data-f="layout.unitMode" data-v="count">指定戶數</button></div><span></span></div>
     <div class="row"><label>建物位置</label><div class="seg"><button aria-pressed="${(L.anchor || "rear") === "rear"}" data-act="set" data-f="layout.anchor" data-v="rear">從後側地界生成（保留前院）</button><button aria-pressed="${L.anchor === "front"}" data-act="set" data-f="layout.anchor" data-v="front">緊接車位</button></div><span></span></div>
     <div class="row"><label>排戶的建築線</label><div class="seg"><button aria-pressed="${L.allLines == null || !!+L.allLines}" data-act="set" data-f="layout.allLines" data-v="1">全部建築線</button><button aria-pressed="${L.allLines != null && !+L.allLines}" data-act="set" data-f="layout.allLines" data-v="0">只有主要臨路</button></div><span></span></div>
-    <div class="row"><label>車位</label><div class="seg"><button aria-pressed="${L.park === "auto"}" data-act="set" data-f="layout.park" data-v="auto">自動</button>${Object.entries(PARK).map(([k, p]) => `<button aria-pressed="${L.park === k}" data-act="set" data-f="layout.park" data-v="${k}">${p.label}</button>`).join("")}</div><span></span></div>
     <div class="g3">
       <div><label>後側距地界 m</label><input type="number" step="0.1" min="0" data-f="layout.rear" value="${esc(L.rear)}"></div>
       ${(L.anchor || "rear") === "rear" ? `<div><label>前院最小深度 m</label><input type="number" step="0.5" min="0" data-f="layout.yardMin" value="${esc(L.yardMin ?? 2)}"></div>
@@ -532,7 +537,7 @@ function tabLay() {
       <div><label>私設通路寬度 m（空白＝依法規）</label><input type="number" step="0.5" min="0" data-f="layout.pw" value="${+L.pw > 0 ? L.pw : ""}" placeholder="自動"></div>
       <div><label>陽臺 m²／層／戶</label><input type="number" step="0.5" min="0" data-f="layout.balcony" value="${esc(L.balcony || 0)}"></div>
     </div>
-    <div data-live="layMsg"></div>
+    </details>
   </div>
   <div class="card"><h3>方案比較</h3>
     <p class="note">系統用每種配置方式（沿建築線、內通路${(A.C.layout.paths || []).length ? "、手畫通路" : ""}）× 車位方式 × 面寬（${S.unit.wMin}～${S.unit.wMax} m 取樣）× 3／4 層試排，依「法規全部符合 → 利潤」排序；每種配置方式至少列出最好的 2 個。</p>
@@ -774,15 +779,26 @@ function arrowOf(v) {
   const k = ((Math.round(Math.atan2(-v[1], v[0]) / (Math.PI / 4)) % 8) + 8) % 8;
   return { a: "→↗↑↖←↙↓↘"[k], t: ["右", "右上", "上", "左上", "左", "左下", "下", "右下"][k] };
 }
+// 進階設定展開狀態（重新繪製時保留）
+document.addEventListener("toggle", e => { if (e.target.matches && e.target.matches("details.adv")) A.advOpen = e.target.open; }, true);
 // 手機畫圖時把地圖放大，並捲到地圖
 function bigForDraw() { if (matchMedia("(max-width:760px)").matches) { A.big = true; requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "smooth" })); } }
 
 document.addEventListener("click", async e => {
   const b = e.target.closest("[data-act]"); if (!b || b.tagName === "INPUT") return;
   const act = b.dataset.act, C = A.C;
-  if (b.closest("#menu") && act !== "menu-close") closeMenu();
+  if (b.closest("#menu") && act !== "menu-close" && !(act === "del" && !b.dataset.armed)) closeMenu();
   switch (act) {
     case "menu": openMenu(); return;
+    case "case-menu": {
+      const c = store.get(b.dataset.id); if (!c) return; closeMenu();
+      const d = document.createElement("div"); d.className = "sheet-wrap"; d.id = "menu";
+      d.innerHTML = `<div class="sheet" role="dialog" aria-label="案件動作"><p class="sheet-title">${esc(c.name)}</p>
+        <button data-act="open" data-id="${c.id}">開啟</button><button data-act="dup" data-id="${c.id}">複製一份</button>
+        <button class="warn" data-act="del" data-id="${c.id}">刪除這個案件</button><button data-act="menu-close" class="ghost">取消</button></div>`;
+      d.addEventListener("click", e => { if (e.target === d) closeMenu(); });
+      document.body.appendChild(d); return;
+    }
     case "menu-close": closeMenu(); return;
     case "map-size": A.big = !A.big; renderCase(); return;
     case "legend": A.legend = !A.legend; document.querySelector(".legend").classList.toggle("show", A.legend); b.setAttribute("aria-pressed", A.legend); return;
