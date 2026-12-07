@@ -250,6 +250,17 @@ function drawPlan() {
       const c = G.centroid(u.bld);
       s += `<text x="${c[0].toFixed(2)}" y="${(c[1] + fs * .35).toFixed(2)}" font-size="${fs * 1.1}" font-weight="700" text-anchor="middle" fill="var(--blu)">${i + 1}</text>`;
     });
+    // 轉角面向：在內角放可點的標記，箭頭為目前建物面向的通路方向
+    A.cornerBadges = [];
+    if (R.res && R.res.plan === "D" && R.res.corners && A.mode === "select") R.res.corners.forEach((c, i) => {
+      const bis = G.add(c.dirA, c.dirB), bl = Math.hypot(...bis) || 1, W2 = (R.W || 6) / 2, pos = G.add(c.at, G.mul(bis, (W2 + 3.2) / bl));
+      const fb = (C.layout.cornerFace || {})[c.key] === "b", d = fb ? c.dirB : c.dirA, r = px * 15;
+      A.cornerBadges.push({ key: c.key, pos, r });
+      s += `<g class="cbadge"><circle cx="${pos[0]}" cy="${pos[1]}" r="${r}" fill="var(--acc)" stroke="var(--bg)" stroke-width="${px * 2}"/>
+        <line x1="${pos[0] - d[0] * r * .55}" y1="${pos[1] - d[1] * r * .55}" x2="${pos[0] + d[0] * r * .55}" y2="${pos[1] + d[1] * r * .55}" stroke="var(--on-acc)" stroke-width="${px * 2.4}" stroke-linecap="round"/>
+        <path d="M${pos[0] + d[0] * r * .62} ${pos[1] + d[1] * r * .62}L${pos[0] + d[0] * r * .15 - d[1] * r * .38} ${pos[1] + d[1] * r * .15 + d[0] * r * .38}L${pos[0] + d[0] * r * .15 + d[1] * r * .38} ${pos[1] + d[1] * r * .15 - d[0] * r * .38}Z" fill="var(--on-acc)"/>
+        <text x="${pos[0] + r * 1.05}" y="${pos[1] - r * .7}" font-size="${px * 13}" font-weight="700" fill="var(--acc)" paint-order="stroke" stroke="var(--bg)" stroke-width="${px * 3}">轉角${i + 1}</text></g>`;
+    });
     if (R.res && R.res.paths) R.res.paths.forEach(pp => s += `<polyline points="${pp.map(pt).join(" ")}" fill="none" stroke="var(--ink)" stroke-width="${sw}" stroke-dasharray="${px * 6} ${px * 4}"/>`);
   }
   // 地號標註
@@ -362,6 +373,9 @@ function planClick(p, touch = false) {
   if (A.mode === "select") {
     const R = A.R; if (!R || !R.bedges) return;
     const px = A.vb[2] / ($("plan").clientWidth || 600);
+    // 點轉角標記：切換建物面向
+    const cb = (A.cornerBadges || []).find(c => G.dist(p, c.pos) < c.r * (touch ? 1.8 : 1.3));
+    if (cb) { toggleCorner(cb.key); return; }
     let best = null, bd = px * (touch ? 22 : 12);
     R.bedges.forEach(e => { const d = G.distSeg(p, e.a, e.b); if (d < bd) { bd = d; best = e; } });
     // 複選：點一下加入、再點一下取消；點空白處不清除（手機上誤觸也不會丟失選取）
@@ -548,6 +562,9 @@ function tabLay() {
       <table style="margin-top:6px"><tbody>${(L.paths || []).map((pp, i) => { const pi = (R && R.pathInfo || [])[i] || {}; const n = pathNormal(pp), up = arrowOf(n), dn = arrowOf([-n[0], -n[1]]);
         return `<tr><td><b>通路 ${i + 1}</b></td><td class="n">${f2(pi.len)} m</td><td>${pi.conn ? `<span class="ok">接${esc(pi.conn)}</span>` : `<span class="ng">未連接</span>`}</td><td><button class="warn" data-act="path-del" data-i="${i}">刪除</button></td></tr>
         <tr class="sub"><td colspan="4"><div class="nudge"><span>平移</span>${[[1, .5], [1, .1], [-1, .1], [-1, .5]].map(([sg, d]) => `<button data-act="path-nudge" data-i="${i}" data-d="${sg * d}" aria-label="通路 ${i + 1} 往${sg > 0 ? up.t : dn.t}移 ${d} m">${sg > 0 ? up.a : dn.a} ${d}</button>`).join("")}</div></td></tr>`; }).join("")}</tbody></table>
+      ${R && R.res && R.res.plan === "D" && (R.res.corners || []).length ? `<div class="corners"><b>轉角建物面向</b><p class="note" style="margin:2px 0 8px">通路轉角的內側，建物可以面向任一條通路。也可以直接點地圖上的藍色「轉角」標記切換。</p>
+        ${R.res.corners.map((c, i) => { const fb = (L.cornerFace || {})[c.key] === "b", la = c.junction ? `通路 ${c.a.pi + 1}` : `通路 ${c.a.pi + 1} 第 ${c.a.si + 1} 段`, lb = c.junction ? `通路 ${c.b.pi + 1}` : `通路 ${c.b.pi + 1} 第 ${c.b.si + 1} 段`;
+          return `<div class="row"><label>轉角 ${i + 1}</label><div class="seg"><button aria-pressed="${!fb}" data-act="corner" data-k="${c.key}" data-v="a">${arrowOf(c.dirA).a} 面向${la}</button><button aria-pressed="${fb}" data-act="corner" data-k="${c.key}" data-v="b">${arrowOf(c.dirB).a} 面向${lb}</button></div><span></span></div>`; }).join("")}</div>` : ""}
       ${(L.paths || []).length ? `<button class="pri" data-act="path-opt" style="margin-top:8px">自動微調通路位置（找戶數最多）</button>
       <p class="note">手畫的位置差幾十公分，就可能少排一整排。可用箭頭逐次平移 0.1／0.5 m，或按「自動微調」：每條通路前後各試 3 m，找戶數最多、移動最少的位置。起點會沿通路方向重新接回建築線（或另一條通路）。</p>` : ""}</div>` : ""}
     ${L.unitMode === "count" ? `<div class="row"><label>戶數</label><input type="number" min="1" data-f="layout.count" value="${esc(L.count)}"><output data-live="countW"></output></div>` : `<div class="row"><label>每戶面寬</label><input type="range" min="${S.unit.wMin}" max="${S.unit.wMax}" step="0.1" data-f="layout.w" value="${L.w}"><output data-live="w"></output></div>`}
@@ -814,6 +831,10 @@ const TABS = [
   ["mkt", "行情", '<path d="M3 20h18"/><path d="M4 16l5-5 4 3 7-8"/><path d="M15 6h5v5"/>'],
   ["aer", "航照", '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M4 18l6-5 4 3 3-2 4 3"/>']
 ];
+function toggleCorner(key) {
+  const L = A.C.layout; L.cornerFace = { ...(L.cornerFace || {}) };
+  L.cornerFace[key] = L.cornerFace[key] === "b" ? "a" : "b"; changed(true);
+}
 // 地圖上的方向箭頭（地圖 y 軸向下）
 function arrowOf(v) {
   const k = ((Math.round(Math.atan2(-v[1], v[0]) / (Math.PI / 4)) % 8) + 8) % 8;
@@ -907,6 +928,7 @@ document.addEventListener("click", async e => {
     case "path-done": if (A.cur && A.cur.length >= 2) C.layout.paths.push(A.cur); A.mode = "select"; A.cur = null; A.big = false; changed(true); return;
     case "path-undo": if (A.cur && A.cur.length) A.cur.pop(); else if (A.cur) { A.cur = null; A.mode = "select"; } else C.layout.paths.pop(); changed(true); return;
     case "path-clear": C.layout.paths = []; A.cur = A.mode === "path" ? [] : null; changed(true); return;
+    case "corner": { const L = C.layout; L.cornerFace = { ...(L.cornerFace || {}), [b.dataset.k]: b.dataset.v }; changed(true); return; }
     case "path-del": C.layout.paths.splice(+b.dataset.i, 1); changed(true); return;
     case "path-nudge": { const i = +b.dataset.i, ps = C.layout.paths; ps[i] = shiftPath(ps[i], +b.dataset.d, pathAnchors(A.R, ps, i)); changed(true); return; }
     case "path-opt": {

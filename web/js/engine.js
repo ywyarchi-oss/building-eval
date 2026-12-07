@@ -144,7 +144,7 @@ export function compute(C, S, over = {}) {
     // 其他建築線也排戶（2026-12-01）：主要臨路排完後，依基地內長度由長到短沿其他建築線補排，不與已排的戶、通路重疊
     const others = (lay.allLines != null && !+lay.allLines) ? [] : bls.filter(b2 => b2.onBuild && b2 !== main).sort((x, y) => y.frontage - x.frontage);
     const more = (r, blocks = []) => { if (!r || !others.length) return r; const add = fillOthers(ctx, others, o, g, r.units, blocks); return { ...r, units: [...r.units, ...add], extra: add.length }; };
-    if (plan === "D") { const d = layD(ctx, o, g, W, lay.paths || []); return { plan: "D", ...more(d, d.polys) }; }
+    if (plan === "D") { const d = layD(ctx, o, g, W, lay.paths || [], lay.cornerFace || {}); return { plan: "D", ...more(d, d.polys) }; }
     const A = plan === "B" ? null : more(layA(ctx, main.f, o, g, main.t0));
     const B0 = plan === "A" ? null : layB(ctx, main, o, g, W);
     const B = B0 && more(B0, B0.road ? [B0.road.poly] : []);
@@ -526,21 +526,60 @@ export function pathPolys(paths, W) {
   } });
   return out;
 }
-function layD(ctx, o, g, W, pathsIn) {
+// 手畫通路的轉角：兩段通路夾出的內角區域，建物可面向其中任一段
+//  每個轉角 { key, at, a, b }，a、b 為 { pi, si, side }（通路、段、哪一側）；預設 a 先排（a 段優先）
+export function pathCorners(pathsIn) {
+  const paths = pathsIn.filter(p => p.length >= 2), out = [];
+  const segU = (pp, i) => { const d = G.sub(pp[i + 1], pp[i]), L = Math.hypot(...d) || 1; return [d[0] / L, d[1] / L]; };
+  const cr = (u, v) => u[0] * v[1] - u[1] * v[0];
+  paths.forEach((pp, pi) => {
+    for (let k = 1; k + 1 < pp.length; k++) {        // 同一條通路的轉折點：內側
+      const u1 = segU(pp, k - 1), u2 = segU(pp, k), c = cr(u1, u2);
+      if (Math.abs(c) < 0.26) continue;                // 轉角小於約 15° 不算
+      const side = c > 0 ? 1 : -1;
+      out.push({ key: `p${pi}v${k}`, at: pp[k], a: { pi, si: k - 1, side }, b: { pi, si: k, side }, dirA: [-u1[0], -u1[1]], dirB: u2 });
+    }
+  });
+  paths.forEach((pp, ci) => {                          // 支線接到另一條通路：兩側各一個轉角
+    [[0, 0], [pp.length - 1, pp.length - 2]].forEach(([end, si]) => {
+      const e = pp[end];
+      for (let pj = 0; pj < paths.length; pj++) if (pj !== ci) for (let k = 0; k + 1 < paths[pj].length; k++) {
+        const q = paths[pj]; if (G.distSeg(e, q[k], q[k + 1]) >= 1.2) continue;
+        if (G.dist(e, q[k]) < 1.2 || G.dist(e, q[k + 1]) < 1.2) continue;   // 接在端點的不算 T 字路口
+        const uc = segU(pp, si), away = end === 0 ? uc : [-uc[0], -uc[1]];
+        const up = segU(q, k), np = [-up[1], up[0]], ps = G.dot(np, away) > 0 ? 1 : -1;
+        for (const cs of [1, -1]) {
+          const ncs = [-uc[1] * cs, uc[0] * cs], dA = G.dot(up, ncs) > 0 ? up : [-up[0], -up[1]];   // 支線該側沿主通路的方向
+          out.push({ key: `j${ci}e${end ? 1 : 0}s${cs > 0 ? "L" : "R"}`, at: e, a: { pi: pj, si: k, side: ps }, b: { pi: ci, si, side: cs }, dirA: dA, dirB: away, junction: true });
+        }
+        return;
+      }
+    });
+  });
+  return out;
+}
+function layD(ctx, o, g, W, pathsIn, faces = {}) {
   const paths = pathsIn.filter(p => p.length >= 2), polys = pathPolys(paths, W), units = [];
   const pathSegs = polys.flatMap(P => P.map((a, i) => [a, P[(i + 1) % P.length]]));
   const b = +o.foot / +o.w, w = +o.w;
-  paths.forEach(pp => { for (let i = 0; i + 1 < pp.length; i++) {
-    const a = pp[i], c = pp[i + 1], L = G.dist(a, c); if (L < w) continue;
+  // 排列順序：依通路、段、側；轉角選「面向 b 段」時，把 b 段該側移到 a 段該側之前
+  const id = r => `${r.pi}:${r.si}:${r.side}`;
+  let order = []; paths.forEach((pp, pi) => { for (let si = 0; si + 1 < pp.length; si++) for (const side of [1, -1]) order.push({ pi, si, side }); });
+  const corners = pathCorners(paths);
+  corners.forEach(c => {
+    const ia = order.findIndex(r => id(r) === id(c.a)), ib = order.findIndex(r => id(r) === id(c.b));
+    const wantB = faces[c.key] === "b", bFirst = ib < ia;
+    if (wantB !== bFirst) { const [r] = order.splice(ib, 1); const ia2 = order.findIndex(x => id(x) === id(c.a)); order.splice(wantB ? ia2 : ia2 + 1, 0, r); }
+  });
+  for (const { pi, si, side } of order) {
+    const pp = paths[pi], a = pp[si], c = pp[si + 1], L = G.dist(a, c); if (L < w) continue;
     const u = G.mul(G.sub(c, a), 1 / L), n = [-u[1], u[0]];
-    for (const side of [1, -1]) {
-      for (let x = 0; x + w <= L + 1e-6;) {
-        const P = (xx, yy) => G.add(G.add(a, G.mul(u, x + xx)), G.mul(n, side * (W / 2 + yy)));
-        const un = makeUnit(P, g, w, b, ctx.stall, ctx.rear, ctx, pathSegs);
-        if (unitOK(ctx, un, [...polys.map(q => G.shrink(q)), ...units.map(v => v.c)])) { units.push(un); x += w; } else x += .1;
-      }
+    for (let x = 0; x + w <= L + 1e-6;) {
+      const P = (xx, yy) => G.add(G.add(a, G.mul(u, x + xx)), G.mul(n, side * (W / 2 + yy)));
+      const un = makeUnit(P, g, w, b, ctx.stall, ctx.rear, ctx, pathSegs);
+      if (unitOK(ctx, un, [...polys.map(q => G.shrink(q)), ...units.map(v => v.c)])) { un.face = id({ pi, si, side }); units.push(un); x += w; } else x += .1;
     }
-  } });
+  }
   // 連接檢查：起點或終點在建築線上，或接到另一條通路
   const plen = pp => pp.slice(1).reduce((s, p, i) => s + G.dist(p, pp[i]), 0);
   const onBL = p => ctx.bls.some(bl => (bl.segs || [bl.f]).some(f => { const [s, t] = f.loc(p); const sb = bl.segs ? 0 : bl.sb; return Math.abs(t - sb) < .8 && s > -.8 && s < f.len + .8; }));
@@ -552,7 +591,7 @@ function layD(ctx, o, g, W, pathsIn) {
     return { conn: null, len: plen(pp) };
   });
   pathInfo.forEach(p => { p.L = p.parent != null ? p.len + pathInfo[p.parent].len : p.len; });
-  return { units, polys, paths, pathInfo };
+  return { units, polys, paths, pathInfo, corners };
 }
 
 // ---------- 手畫通路微調 ----------
