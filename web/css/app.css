@@ -269,3 +269,24 @@ button.link{border:0;background:transparent;padding:6px 0;min-height:36px;text-d
 /* 卡片內的卡片：去掉底色，只留細框，避免層層包框 */
 .cost,.item,.opt{background:transparent}
 @media(max-width:760px){.cost{background:transparent}}
+
+/* 周邊行情：一筆一張，地址整行橫排，不必左右捲動 */
+.deals{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+.deal{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.deal.new{border-left:3px solid var(--ok)}
+.d-pick{margin:0;padding-top:2px;flex:none}
+.d-pick input{width:22px;height:22px;min-height:0}
+.d-body{flex:1;min-width:0;display:grid;gap:6px}
+.d-top{display:flex;align-items:baseline;gap:8px}
+.d-date{color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums}
+.d-tag{font-size:12px;font-weight:700;color:var(--ok);background:color-mix(in srgb,var(--ok) 14%,transparent);border-radius:999px;padding:1px 8px}
+.d-name{min-width:0;overflow-wrap:anywhere}
+.d-total{margin-left:auto;font-size:17px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.d-addr{font-size:14.5px;line-height:1.45;overflow-wrap:anywhere;word-break:normal}
+.d-stats{display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr;gap:4px}
+.d-stats span{background:var(--panel);border-radius:8px;padding:4px 6px;font-size:12px;color:var(--mute);white-space:nowrap}
+.d-stats small{display:block;font-size:11px}
+.d-stats b{color:var(--ink);font-size:14.5px;font-variant-numeric:tabular-nums}
+.deal .bar{margin:0}
+.d-note{margin:0}
+.deal .link{justify-self:start}
