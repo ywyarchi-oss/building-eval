@@ -692,14 +692,16 @@ async function loadMarket() {
       <div class="kpi"><b>${m.count} 筆</b><span>${esc(C.site.town)}近 ${S.market.months} 個月透天（同路段 ${m.sameRoad} 筆）</span></div>
       <div class="kpi"><b>${f2(m.stats.unitMedian)}</b><span>建坪單價中位（萬／坪）</span></div>
       <div class="kpi"><b>${m.stats.newCount ? f2(m.stats.newUnitMedian) : "—"}</b><span>屋齡 ${S.market.newAge} 年內單價中位（${m.stats.newCount} 筆）</span></div></div>
-    <p class="note" style="margin-top:12px">勾選的案例會放進報告。綠色標籤為屋齡 ${S.market.newAge} 年內的新屋。</p>
+    <p class="note" style="margin-top:12px">勾選的案例會放進報告。綠色標籤為屋齡 ${S.market.newAge} 年內的新屋。每筆下方的長條為建坪單價，直線是全部案例的單價中位數（${f2(m.stats.unitMedian)} 萬/坪）。</p>
     <ul class="deals">${m.list.map(r => { const isNew = r.age != null && r.age <= S.market.newAge;
       return `<li class="deal${isNew ? " new" : ""}"><label class="d-pick"><input type="checkbox" data-act="mk-pick" data-id="${esc(r.id)}" ${C.market.picks.includes(r.id) ? "checked" : ""} aria-label="放進報告"></label>
       <div class="d-body">
         <div class="d-top"><span class="d-date">${rocText(r.date)}</span>${isNew ? `<span class="d-tag">新屋</span>` : ""}<b class="d-total">${f0(r.total)} 萬</b></div>
         <div class="d-addr">${esc(String(r.addr).replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)))}</div>
         <div class="d-stats"><span><small>建坪單價</small><b>${f2(r.unit)}</b> 萬/坪</span><span><small>建坪</small><b>${f2(r.bldg)}</b></span><span><small>地坪</small><b>${f2(r.land)}</b></span><span><small>屋齡</small><b>${r.age != null ? r.age : "—"}</b>${r.age != null ? " 年" : ""}</span></div>
-        <div class="bar"><i style="width:${(r.unit / mx * 100).toFixed(1)}%"></i></div>
+        ${(() => { const md = m.stats.unitMedian || 0, d = md ? (r.unit - md) / md * 100 : 0;
+          return md ? `<div class="d-cmp"><div class="bar cmp ${d >= 0 ? "hi" : "lo"}"><i style="width:${(r.unit / mx * 100).toFixed(1)}%"></i><s style="left:${(md / mx * 100).toFixed(1)}%" title="中位數"></s></div>
+          <span class="${d >= 0 ? "hi" : "lo"}">${Math.abs(d) < 0.5 ? "≈ 中位" : `${d > 0 ? "高於" : "低於"}中位 ${Math.abs(d).toFixed(0)}%`}</span></div>` : ""; })()}
         ${r.note ? `<div class="note d-note">${esc(r.note)}</div>` : ""}
       </div></li>`; }).join("") || `<li class="note">查無資料</li>`}</ul>
     ${m.stats.newCount ? `<button style="margin-top:8px" data-act="mk-price" data-lo="${m.stats.newUnitMin}" data-hi="${m.stats.newUnitMax}">用新屋單價帶入售價（${f2(m.stats.newUnitMin)}～${f2(m.stats.newUnitMax)} 萬／坪）</button>` : ""}
