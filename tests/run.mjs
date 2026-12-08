@@ -299,6 +299,17 @@ console.log("配置方式複選（通路＋沿建築線）");
   ok("手畫通路＋沿建築線：建築線上剩下的段補排", da.n > d.n && da.res.nLine > 0, [d.n, da.n]);
 }
 
+console.log("兩筆地號共線的臨路邊合成一條建築線（和中段 131＋130-13）");
+{
+  const S = JSON.parse(JSON.stringify(DEFAULT_SETTINGS)), C = newCase(S);
+  C.parcels = [{ no: "A", poly: [[0, 0], [31.5, 0], [31.5, 20], [0, 20]], role: "base", edgeLabels: ["路", "", "", ""] }, { no: "B", poly: [[31.5, 0], [36.3, 0], [36.3, 20], [31.5, 20]], role: "base", edgeLabels: ["路", "", "", ""] }];
+  C.bl = { mode: "auto", lines: [] };
+  C.roads = [{ label: "路", type: "plan", width: 6, setback: 0, edgeKeys: ["A:0", "B:0"] }];
+  Object.assign(C.layout, { plan: "A", park: "in2", w: 5, anchor: "front" });
+  const R = compute(C, S), m = R.bls.find(b => b.keys && b.keys.length === 2);
+  ok("A、B 臨路邊合成一條 36.3 m 建築線，排 7 戶（分開時只有 6 戶）", m && Math.abs(m.frontage - 36.3) < .01 && R.n === 7, `${R.bls.map(b => b.frontage.toFixed(1)).join(",")} n=${R.n}`);
+}
+
 // 選擇性：直接讀 PDF
 const pdfDir = path.join(DIR, "pdf");
 const pdfjsPath = process.env.PDFJS || ["node_modules/pdfjs-dist/legacy/build/pdf.mjs", "/opt/npm-tools/node_modules/pdfjs-dist/legacy/build/pdf.mjs"].map(p => path.resolve(p)).find(p => fs.existsSync(p));
