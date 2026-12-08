@@ -313,6 +313,17 @@ console.log("兩筆地號共線的臨路邊合成一條建築線（和中段 131
   ok("A、B 臨路邊合成一條 36.3 m 建築線，排 7 戶（分開時只有 6 戶）", m && Math.abs(m.frontage - 36.3) < .01 && R.n === 7, `${R.bls.map(b => b.frontage.toFixed(1)).join(",")} n=${R.n}`);
 }
 
+console.log("手畫通路超出基地自動截掉");
+{
+  const S = JSON.parse(JSON.stringify(DEFAULT_SETTINGS)), C = newCase(S);
+  C.parcels = [{ no: "1", poly: [[0, 0], [40, 0], [40, 30], [0, 30]], role: "base", edgeLabels: ["", "", "", ""] }];
+  Object.assign(C.site, { bc: 60, far: 240 });
+  C.bl = { mode: "draw", lines: [{ pts: [[0, 0], [40, 0]], flip: false, type: "setback" }] };
+  Object.assign(C.layout, { plan: "D", anchor: "front", park: "two", w: 5, floors: 3, paths: [[[20, 0], [20, 38]]] });
+  const R = compute(C, S);
+  ok("通路畫到基地外 8 m：截到地界，長度 30 m、超出 8 m", Math.abs(R.pathInfo[0].len - 30) < .05 && Math.abs(R.res.trim[0] - 8) < .05 && R.res.paths[0][1][1] <= 30 + 1e-6, `${R.pathInfo[0].len} ${R.res.trim[0]}`);
+}
+
 // 選擇性：直接讀 PDF
 const pdfDir = path.join(DIR, "pdf");
 const pdfjsPath = process.env.PDFJS || ["node_modules/pdfjs-dist/legacy/build/pdf.mjs", "/opt/npm-tools/node_modules/pdfjs-dist/legacy/build/pdf.mjs"].map(p => path.resolve(p)).find(p => fs.existsSync(p));
