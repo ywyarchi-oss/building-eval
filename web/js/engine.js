@@ -2,7 +2,7 @@
 // 純計算，不碰畫面；網頁與自動測試共用
 import * as G from "./geom.js";
 import { laneWidthRequired, privateRoadWidth } from "./settings.js";
-import { findPlan, pickRule, planParkingCount } from "./zoning.js";
+import { findPlan, pickRule, planParkingCount, planYard } from "./zoning.js";
 
 export const PARK = {
   two: { label: "戶外 2 車", cars: 2, kind: "out" },
@@ -111,13 +111,16 @@ export function compute(C, S, over = {}) {
       const es = bedges.filter(e => rd.edgeKeys && rd.edgeKeys.length ? rd.edgeKeys.includes(e.key) : e.label === rd.label);
       const sbInfo = roadSetback(rd, C, S, urban);
       // 退縮建築：手動輸入 → 土管要點 → 縣市騎樓／無遮簷人行道（面臨規定寬度以上計畫道路）
-      const manual = !(rd.setback == null || rd.setback === ""), arcM = urban && !sbRule ? arcadeDepth(C, S, rd) : 0;
-      const back = manual ? +rd.setback || 0 : sbRule ? sbRule.m : arcM;
-      const why = manual ? "手動輸入" : sbRule ? "土管要點" : arcM ? "騎樓／無遮簷人行道" : "";
+      // 這條道路適用的土管退縮規則（可依路寬；arcade＝騎樓或無遮簷人行道，可選騎樓）
+      const rr = plan ? pickRule(plan.setback, { ...pctx, roadW: +rd.planWidth || +rd.width || 0, lane: rd.type !== "plan" }) : null;
+      const sbR = rr && !rr.arcade ? rr : null;
+      const manual = !(rd.setback == null || rd.setback === ""), arcM = urban && !sbR ? (rr && rr.arcade ? rr.m : arcadeDepth(C, S, rd)) : 0;
+      const back = manual ? +rd.setback || 0 : sbR ? sbR.m : arcM;
+      const why = manual ? "手動輸入" : sbR ? "土管要點" : arcM ? "騎樓／無遮簷人行道" : "";
       // 騎樓（2026-12-08）：須設騎樓的道路、使用者選「騎樓」時，二樓以上蓋到建築線，一樓為騎樓
-      const isArc = !sbRule && arcM > 0 && back > 0 && lay.arcadeType === "arcade";
-      const zl = isArc ? `騎樓 ${back} m` : !manual && !sbRule && arcM ? `無遮簷人行道 ${arcM} m` : `退縮建築 ${back} m`;
-      R.roads.push({ ...rd, ...sbInfo, setback: back, setbackAuto: !manual, setbackWhy: why, arcade: arcM, frontage: es.reduce((s, e) => s + e.len, 0), edges: es.map(e => e.key) });
+      const isArc = !sbR && arcM > 0 && back > 0 && lay.arcadeType === "arcade";
+      const zl = isArc ? `騎樓 ${back} m` : !manual && !sbR && arcM ? `無遮簷人行道 ${arcM} m` : `退縮建築 ${back} m`;
+      R.roads.push({ ...rd, ...sbInfo, setback: back, setbackAuto: !manual, setbackWhy: why, arcade: arcM, sbRule: sbR, frontage: es.reduce((s, e) => s + e.len, 0), edges: es.map(e => e.key) });
       es.forEach(e => {
         const f = G.lineFrame(e.a, e.b, e.n);
         const sb = sbInfo.sb;
@@ -283,7 +286,7 @@ export function compute(C, S, over = {}) {
   else if (pRule) {
     legalPark = S.parking.basis === "unit" ? n * planParkingCount(pRule, pf / Math.max(n, 1)) : planParkingCount(pRule, pf);
     if (pRule.perUnitMin) legalPark = Math.max(legalPark, n);
-    parkLaw = `土管：${pRule.first ? `${pRule.first} m² 以下 1 部，超過每 ${pRule.step} m² 加 1` : `每 ${pRule.step} m² 1 部，餘數超過 ${pRule.remainder} m² 加 1`}${pRule.perUnitMin ? "，且每戶至少 1" : ""}；${S.parking.basis === "unit" ? "每戶" : "整棟"}計 ⚠`;
+    parkLaw = `土管：${pRule.free != null ? `${pRule.free} m² 以下免設，超過部分每 ${pRule.step} m² 1 輛，餘數超過 ${pRule.remainder} m² 加 1` : pRule.first ? `${pRule.first} m² 以下 1 部，超過每 ${pRule.step} m² 加 1` : `每 ${pRule.step} m² 1 部，餘數超過 ${pRule.remainder} m² 加 1`}${pRule.perUnitMin ? "，且每戶至少 1" : ""}；${S.parking.basis === "unit" ? "每戶" : "整棟"}計 ⚠`;
     parkSrc = `${plan.doc}（${plan.src}）`;
   } else { legalPark = S.parking.basis === "unit" ? n * req1(pf / Math.max(n, 1)) : req1(pf); parkLaw = `${S.parking.basis === "unit" ? "每戶" : "整棟"}計 ⚠`; }
   R.legalPark = legalPark; R.parkRule = pRule;
@@ -300,10 +303,13 @@ export function compute(C, S, over = {}) {
   ck("法定停車", `${legalPark} 輛（${parkLaw}）`, `${R.cars} 輛`, R.cars >= legalPark, parkSrc);
   if (plan) {
     const roadsSb = (R.roads || []).map(r => +r.setback || 0);
-    if (sbRule && C.bl.mode !== "draw") ck("土管退縮建築", `自道路境界線 ≥ ${sbRule.m} m${sbRule.note ? `（${sbRule.note}）` : ""}`, roadsSb.length ? roadsSb.map((v, i) => `${R.roads[i].label}：${v} m`).join("；") : "尚未設定臨路", roadsSb.length ? roadsSb.every(v => v >= sbRule.m - 1e-9) : null, `${plan.doc}（${plan.src}）`);
-    if (plan.yard && plan.yard.rear) ck("後院深度", `≥ ${plan.yard.rear} m`, `後側距地界 ${(+lay.rear || 0).toFixed(2)} m`, (+lay.rear || 0) >= plan.yard.rear - 1e-9, `${plan.doc}（${plan.src}）`);
-    if (plan.yard && plan.yard.front) { const fy = R.units.length ? Math.min(...R.units.map(u => u.yard)) : 0; const sbMin = (R.roads || []).length ? Math.min(...R.roads.map(r => +r.setback || 0)) : 0;
-      ck("前院深度", `≥ ${plan.yard.front} m`, R.units.length ? `建物前空地最小 ${fy.toFixed(2)} m（不含道路退縮${sbMin ? ` ${sbMin} m` : ""}）` : "—", !R.units.length ? null : fy >= plan.yard.front - 1e-9 ? true : sbMin > 0 && fy + sbMin >= plan.yard.front - 1e-9 ? null : false, `${plan.doc}（${plan.src}）`); }
+    const roadRules = (R.roads || []).filter(r => r.sbRule);
+    if (roadRules.length && C.bl.mode !== "draw" && !(sbRule && roadRules.every(r => r.sbRule === sbRule))) ck("土管退縮建築", roadRules.map(r => `${r.label}：≥ ${r.sbRule.m} m${r.sbRule.note ? `（${r.sbRule.note}）` : ""}`).join("；"), roadRules.map(r => `${r.label}：${+r.setback || 0} m`).join("；"), roadRules.every(r => (+r.setback || 0) >= r.sbRule.m - 1e-9), `${plan.doc}（${plan.src}）`);
+    else if (sbRule && C.bl.mode !== "draw") ck("土管退縮建築", `自道路境界線 ≥ ${sbRule.m} m${sbRule.note ? `（${sbRule.note}）` : ""}`, roadsSb.length ? roadsSb.map((v, i) => `${R.roads[i].label}：${v} m`).join("；") : "尚未設定臨路", roadsSb.length ? roadsSb.every(v => v >= sbRule.m - 1e-9) : null, `${plan.doc}（${plan.src}）`);
+    const yd = planYard(plan, C.site.zone);
+    if (yd && yd.rear) ck("後院深度", `≥ ${yd.rear} m`, `後側距地界 ${(+lay.rear || 0).toFixed(2)} m`, (+lay.rear || 0) >= yd.rear - 1e-9, `${plan.doc}（${plan.src}）`);
+    if (yd && yd.front) { const fy = R.units.length ? Math.min(...R.units.map(u => u.yard)) : 0; const sbMin = (R.roads || []).length ? Math.min(...R.roads.map(r => +r.setback || 0)) : 0;
+      ck("前院深度", `≥ ${yd.front} m`, R.units.length ? `建物前空地最小 ${fy.toFixed(2)} m（不含道路退縮${sbMin ? ` ${sbMin} m` : ""}）` : "—", !R.units.length ? null : fy >= yd.front - 1e-9 ? true : sbMin > 0 && fy + sbMin >= yd.front - 1e-9 ? null : false, `${plan.doc}（${plan.src}）`); }
   }
   if (+lay.rear > 0) ck("建物後側距地界", `≥ ${f2(lay.rear)} m`, "每戶後側均已留設", true, S.unit.src);
   ck("退縮地、通路內停車", "不得設置", "車位均在退縮地與通路以外", true, "彰化縣都市設計審議原則／團隊規則");
