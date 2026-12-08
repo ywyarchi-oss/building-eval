@@ -247,7 +247,15 @@ function drawPlan() {
   if (R && R.ok) {
     R.zones.forEach(z => {
       if (z.type === "road" || z.type === "access" || z.type === "path") s += `<g clip-path="url(#cpAll)">${pg(z.poly, `fill="color-mix(in srgb,var(--yel) ${z.type === "path" ? 55 : 70}%,transparent)" stroke="none"`)}</g>`;
-      else if (z.type === "setback") s += `<g clip-path="url(#cpAll)">${pg(z.poly, `fill="url(#hatch)" stroke="none"`)}</g>`;
+      else if (z.type === "setback") {
+        s += `<g clip-path="url(#cpAll)">${pg(z.poly, `fill="url(#hatch)" stroke="none"`)}</g>`;
+        // 退縮帶標示（夠長才標）：沿退縮帶方向寫「無遮簷人行道 3.75 m」等
+        const [a, b, c2, d] = z.poly, L = G.dist(a, b);
+        if (z.label && z.m && L > px * 160) {
+          const mid = G.mul(G.add(G.add(a, b), G.add(c2, d)), .25); let ang = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI; if (ang > 90) ang -= 180; if (ang < -90) ang += 180;
+          s += `<text x="${mid[0]}" y="${mid[1]}" transform="rotate(${ang} ${mid[0]} ${mid[1]})" text-anchor="middle" dominant-baseline="middle" font-size="${px * 11.5}" font-weight="700" fill="#8a5a00" paint-order="stroke" stroke="var(--bg)" stroke-width="${px * 3}">${esc(z.label)}</text>`;
+        }
+      }
     });
     s = s.replace("</defs>", `<clipPath id="cpAll">${C.parcels.filter(p => p.role !== "ignore").map(p => pg(p.poly, "")).join("")}</clipPath></defs>`);
   }
@@ -549,7 +557,7 @@ function tabBL() {
           ${rd.type === "existing" ? `<div><label>巷道長度 m</label><input type="number" data-f="road.laneLength" data-k="${k}" value="${esc(rd.laneLength ?? "")}" placeholder="不知道就空白"></div>
           <div><label>出口</label><select data-f="road.exits" data-k="${k}"><option value="1" ${+rd.exits !== 2 ? "selected" : ""}>單向出口</option><option value="2" ${+rd.exits === 2 ? "selected" : ""}>雙向出口</option></select></div>
           <div><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-f="road.industrial" data-k="${k}" ${rd.industrial ? "checked" : ""}>位於工業區</label></div>` : ""}
-          <div><label>退縮建築 m（土管要點）${rd.setback == null || rd.setback === "" ? `<span class="tag auto">自動</span>` : ""}</label><input type="number" step="0.1" data-f="road.setback" data-k="${k}" value="${rd.setback == null || rd.setback === "" ? "" : esc(rd.setback)}" placeholder="${R && R.planSetback ? `依土管 ${R.planSetback.m}` : "0"}"></div>
+          <div><label>退縮建築 m（土管／騎樓）${rd.setback == null || rd.setback === "" ? `<span class="tag auto">自動</span>` : ""}</label><input type="number" step="0.1" data-f="road.setback" data-k="${k}" value="${rd.setback == null || rd.setback === "" ? "" : esc(rd.setback)}" placeholder="${(() => { const rr = R && R.roads && R.roads[k]; return R && R.planSetback ? `依土管 ${R.planSetback.m}` : rr && rr.arcade ? `無遮簷人行道 ${rr.arcade}` : "0"; })()}"></div>
         </div>
         <p class="note">${esc(info.why || "")}${info.sb > 0 ? `　→ 推估建築線退 ${f2(info.sb)} m` : ""}</p>
         <div class="seg"><button class="warn" data-act="road-del" data-k="${k}">移除這條道路</button></div></div>`;
@@ -561,7 +569,8 @@ function tabBL() {
       <div class="items" style="margin-top:10px">${(C.bl.lines || []).map((l, i) => { const P = linePts(l), len = P.slice(1).reduce((t, q, j) => t + G.dist(q, P[j]), 0);
         const mate = (R && R.linePairs || []).filter(pr => pr.includes(i)).map(pr => (pr[0] === i ? pr[1] : pr[0]) + 1);
         return `<div class="item line"><div class="l-head"><b class="l-no">${i + 1}</b><span>${f2(len)} m${P.length > 2 ? `<span class="note">・${P.length} 點・${P.length - 2} 個轉折</span>` : ""}${mate.length ? `<span class="note">・與建築線 ${mate.join("、")} 之間為道路</span>` : ""}</span><button class="l-del warn" data-act="line-del" data-i="${i}" aria-label="刪除建築線 ${i + 1}">刪除</button></div>
-        <div class="seg"><button aria-pressed="${l.type !== "road"}" data-act="line-type" data-i="${i}" ${l.type !== "road" ? "disabled" : ""}>退縮建築（計入基地）</button><button aria-pressed="${l.type === "road"}" data-act="line-type" data-i="${i}" ${l.type === "road" ? "disabled" : ""}>退讓道路（不計基地）</button><button data-act="line-flip" data-i="${i}">⇄ 翻轉道路側</button></div></div>`; }).join("")}</div>
+        <div class="seg"><button aria-pressed="${l.type !== "road"}" data-act="line-type" data-i="${i}" ${l.type !== "road" ? "disabled" : ""}>退縮建築（計入基地）</button><button aria-pressed="${l.type === "road"}" data-act="line-type" data-i="${i}" ${l.type === "road" ? "disabled" : ""}>退讓道路（不計基地）</button><button data-act="line-flip" data-i="${i}">⇄ 翻轉道路側</button></div>
+        <div class="row l-sb"><label>往基地內退縮 m<span class="note">（騎樓／無遮簷人行道、土管退縮）</span>${l.sb == null || l.sb === "" ? (R && R.planSetback ? `<span class="tag auto">自動</span>` : "") : ""}</label><input type="number" step="0.05" min="0" inputmode="decimal" data-f="bl.lines.${i}.sb" value="${l.sb == null || l.sb === "" ? "" : esc(l.sb)}" placeholder="${R && R.planSetback ? `依土管 ${R.planSetback.m}` : "0（彰化臨 7 m 以上計畫道路：3.75）"}"></div></div>`; }).join("")}</div>
       ${(C.bl.lines || []).length > 1 ? `<button class="link warn" data-act="bl-clear">全部清除</button>` : ""}
       <p class="note">「退讓道路」：外側土地變成道路，不計入基地面積；「退縮建築」：仍計入基地，但不可蓋建物、不可停車。</p></div>`;
   }

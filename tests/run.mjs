@@ -324,6 +324,25 @@ console.log("手畫通路超出基地自動截掉");
   ok("通路畫到基地外 8 m：截到地界，長度 30 m、超出 8 m", Math.abs(R.pathInfo[0].len - 30) < .05 && Math.abs(R.res.trim[0] - 8) < .05 && R.res.paths[0][1][1] <= 30 + 1e-6, `${R.pathInfo[0].len} ${R.res.trim[0]}`);
 }
 
+console.log("騎樓／無遮簷人行道退縮");
+{
+  const S = JSON.parse(JSON.stringify(DEFAULT_SETTINGS)), C = newCase(S);
+  C.parcels = [{ no: "1", poly: [[0, 0], [40, 0], [40, 30], [0, 30]], role: "base", edgeLabels: ["路", "", "", ""] }];
+  Object.assign(C.site, { county: "彰化縣", zone: "住宅區", bc: 60, far: 200 });
+  Object.assign(C.layout, { plan: "A", anchor: "front", park: "two" });
+  const minY = R => Math.min(...R.units.flatMap(u => u.c.map(p => p[1])));
+  C.roads = [{ label: "路", type: "plan", width: 6, setback: null, edgeKeys: ["1:0"] }];
+  const r6 = compute(C, S);
+  C.roads[0].width = 8;
+  const r8 = compute(C, S), ck = r8.checks.find(c => c.item.startsWith("騎樓"));
+  ok("彰化住宅區臨 8 m 計畫道路：自動退縮 3.75 m（無遮簷人行道），臨 6 m 免設", r6.roads[0].setback === 0 && r8.roads[0].setback === 3.75 && r8.roads[0].setbackWhy === "騎樓／無遮簷人行道" && Math.abs(minY(r8) - 3.75) < 1e-6 && ck.ok === true && r8.zones.some(z => z.label === "無遮簷人行道 3.75 m"), [r6.roads[0].setback, r8.roads[0].setback, minY(r8)]);
+  C.roads[0].setback = 2;
+  ok("手動改退縮 2 m → 騎樓檢討不符", compute(C, S).checks.find(c => c.item.startsWith("騎樓")).ok === false);
+  C.bl = { mode: "draw", lines: [{ pts: [[0, 0], [40, 0]], flip: false, type: "setback", sb: 3.75 }] };
+  const rd = compute(C, S);
+  ok("手畫建築線填退縮 3.75 m：戶從線往內 3.75 m 起排，騎樓檢討符合", Math.abs(minY(rd) - 3.75) < 1e-6 && rd.checks.find(c => c.item.startsWith("騎樓")).ok === true);
+}
+
 // 選擇性：直接讀 PDF
 const pdfDir = path.join(DIR, "pdf");
 const pdfjsPath = process.env.PDFJS || ["node_modules/pdfjs-dist/legacy/build/pdf.mjs", "/opt/npm-tools/node_modules/pdfjs-dist/legacy/build/pdf.mjs"].map(p => path.resolve(p)).find(p => fs.existsSync(p));
