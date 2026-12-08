@@ -12,6 +12,8 @@ export const PARK = {
   in1: { label: "一樓室內 1 車", cars: 1, kind: "in" }
 };
 export const PLAN = { auto: "自動（戶數多者）", A: "沿建築線排列", B: "內通路兩側排列", D: "手畫通路" };
+// 方案名稱（含複選）：例「內通路＋沿建築線」
+export function planName(plan, alsoA) { const t = { A: "沿建築線", B: "內通路", D: "手畫通路" }; return alsoA && plan !== "A" ? `${t[plan]}＋沿建築線` : (PLAN[plan] || ""); }
 export const ROLE = { base: "主基地", merge: "購買整筆併入", "access-buy": "購買作私設通路", "access-rent": "承租作通路", ignore: "不使用" };
 
 // 車位模式的幾何需求
@@ -143,14 +145,31 @@ export function compute(C, S, over = {}) {
     const plan = lay.plan;
     // 其他建築線也排戶（2026-12-01）：主要臨路排完後，依基地內長度由長到短沿其他建築線補排，不與已排的戶、通路重疊
     const others = (lay.allLines != null && !+lay.allLines) ? [] : bls.filter(b2 => b2.onBuild && b2 !== main).sort((x, y) => y.frontage - x.frontage);
-    const more = (r, blocks = []) => { if (!r || !others.length) return r; const add = fillOthers(ctx, others, o, g, r.units, blocks); return { ...r, units: [...r.units, ...add], extra: add.length }; };
-    if (plan === "D") { const d = layD(ctx, o, g, W, lay.paths || [], lay.cornerFace || {}); return { plan: "D", ...more(d, d.polys) }; }
+    const more = (r, blocks = [], withMain = false) => {
+      const lines = withMain ? [main, ...others] : others;
+      if (!r || !lines.length) return r;
+      const add = fillOthers(ctx, lines, o, g, r.units, blocks);
+      return { ...r, units: [...r.units, ...add], extra: add.length, nLine: withMain ? add.filter(u => u.blKey === main.key).length : 0 };
+    };
+    // 複選（2026-12-08）：內通路／手畫通路＋沿建築線，通路兩側先排，主要臨路線上剩下的段再沿建築線補排
+    const alsoA = !!+lay.alsoA;
+    if (plan === "D") { const d = layD(ctx, o, g, W, lay.paths || [], lay.cornerFace || {}); return { plan: "D", alsoA, ...more(d, d.polys, alsoA) }; }
     const A = plan === "B" ? null : more(layA(ctx, main.f, o, g, main.t0));
     const B0 = plan === "A" ? null : layB(ctx, main, o, g, W);
     const B = B0 && more(B0, B0.road ? [B0.road.poly] : []);
+    // 內通路＋沿建築線：通路位置會影響建築線上剩下的長度，取幾個候選位置（含靠兩端）重算，留戶數最多者
+    const BA = () => {
+      if (!B0 || !B0.road) return null;
+      const cs = [...(B0.cands || [])].sort((x, y) => y.units.length - x.units.length || x.yardSum - y.yardSum);
+      const pick = [...cs.slice(0, 6), ...cs.filter(c => c.edge)];
+      let best = null;
+      for (const c of new Set(pick)) { const r = more(c, [c.road.poly], true); if (!best || r.units.length > best.units.length || (r.units.length === best.units.length && c.yardSum < best.yardSum)) best = { ...r, yardSum: c.yardSum }; }
+      return best;
+    };
     if (plan === "A") return { plan: "A", ...A, nA: A.units.length };
-    if (plan === "B") return { plan: "B", ...B, nB: B.units.length };
-    return B.units.length > A.units.length ? { plan: "B", ...B, nA: A.units.length, nB: B.units.length } : { plan: "A", ...A, nA: A.units.length, nB: B.units.length };
+    if (plan === "B") { const X = alsoA ? BA() || B : B; return { plan: "B", alsoA: alsoA && X !== B, ...X, nB: B.units.length }; }
+    const X = BA(), best = [{ plan: "A", ...A }, { plan: "B", ...B }, ...(X ? [{ plan: "B", alsoA: true, ...X }] : [])].reduce((p, q) => q.units.length > p.units.length ? q : p);
+    return { ...best, nA: A.units.length, nB: B.units.length, nBA: X ? X.units.length : 0 };
   };
   const pickMode = (W, w) => {
     if (lay.park !== "auto") { const r = run(lay.park, W, w); return r ? { mode: lay.park, ...r } : { mode: lay.park, units: [], bad: true, plan: lay.plan }; }
@@ -482,7 +501,7 @@ function fillOthers(ctx, lines, o, g, placed, blocks) {
     for (let s = 0; s + w <= f.len + 1e-6;) {
       const obst = [...placed, ...out].map(v => v.c), segs = [...obst, ...blocks].flatMap(edges);
       const u = makeUnit((x, y) => f.at(s + x, bl.t0 + y), g, w, b, ctx.stall, ctx.rear, ctx, segs);
-      if (unitOK(ctx, u, [...obst, ...blocks.map(q => G.shrink(q))]) && !(u.back && [...obst].some(q => G.overlap(G.shrink(u.back), q)))) { u.line = bl.label; out.push(u); s += w; } else s += 0.1;
+      if (unitOK(ctx, u, [...obst, ...blocks.map(q => G.shrink(q))]) && !(u.back && [...obst].some(q => G.overlap(G.shrink(u.back), q)))) { u.line = bl.label; u.blKey = bl.key; out.push(u); s += w; } else s += 0.1;
     }
   }
   return out;
@@ -490,7 +509,7 @@ function fillOthers(ctx, lines, o, g, placed, blocks) {
 // 方案 B：由建築線垂直拉一條私設通路，兩側排戶
 function layB(ctx, main, o, g, W) {
   const f = main.f, b = +o.foot / +o.w, w = +o.w;
-  let best = { units: [], road: null, yardSum: Infinity };
+  let best = { units: [], road: null, yardSum: Infinity }; const cands = [];
   for (let c = W / 2; c <= f.len - W / 2 + 1e-6; c += 0.5) {
     const units = []; let tmax = 0;
     const roadRect = t => [f.at(c - W / 2, main.sb), f.at(c + W / 2, main.sb), f.at(c + W / 2, t), f.at(c - W / 2, t)];
@@ -511,9 +530,13 @@ function layB(ctx, main, o, g, W) {
     }
     // 戶數相同時，選前院總和較小（較緊湊）的通路位置
     const yardSum = units.reduce((t2, u) => t2 + u.yard, 0);
-    if (units.length > best.units.length || (units.length && units.length === best.units.length && yardSum < best.yardSum - 1e-6)) best = { yardSum, units, road: { c, len: tmax - main.sb, poly: roadRect(tmax) } };
+    const cand = { yardSum, units, road: { c, len: tmax - main.sb, poly: roadRect(tmax) } };
+    if (units.length) cands.push(cand);
+    if (units.length > best.units.length || (units.length && units.length === best.units.length && yardSum < best.yardSum - 1e-6)) best = cand;
   }
-  return best;
+  // 靠兩端的通路位置（給「內通路＋沿建築線」用：通路靠邊，建築線上留下最長的一段）
+  if (cands.length) { cands[0].edge = true; cands[cands.length - 1].edge = true; }
+  return { ...best, cands };
 }
 // 方案 D：手畫私設通路（可轉折、可多條）
 export function pathPolys(paths, W) {
@@ -707,22 +730,22 @@ export function optionCombos(C, S) {
   const ws = [...new Set([+C.layout.w, 5, 6, 7].filter(w => w >= S.unit.wMin && w <= S.unit.wMax))];
   const out = [];
   // 每種配置方式都試（不受案件目前選的配置方式限制）；有手畫通路時也試手畫通路
-  const plans = ["A", "B", ...((C.layout.paths || []).length ? ["D"] : [])];
-  for (const plan of plans) for (const park of ["two", "in2", "par", "one", "in1"]) for (const w of ws) for (const floors of [3, 4]) out.push({ plan, park, w, floors, unitMode: "width" });
+  const plans = [["A", 0], ["B", 0], ["B", 1], ...((C.layout.paths || []).length ? [["D", 0], ["D", 1]] : [])];
+  for (const [plan, alsoA] of plans) for (const park of ["two", "in2", "par", "one", "in1"]) for (const w of ws) for (const floors of [3, 4]) out.push({ plan, alsoA, park, w, floors, unitMode: "width" });
   return out;
 }
 export function optionRow(C, S, combo) {
   const R = compute(C, S, combo);
   if (!R.ok || !R.n) return null;
-  return { ...combo, plan: R.res.plan, n: R.n, cars: R.cars, cover: R.base ? R.bldA / R.base * 100 : 0, farPct: R.base ? R.farFloor / R.base * 100 : 0, okAll: R.checks.every(c => c.ok !== false), profit: (R.fin.profitLo + R.fin.profitHi) / 2, perPing: R.fin.perUnitPing };
+  return { ...combo, plan: R.res.plan, alsoA: R.res.alsoA ? 1 : 0, n: R.n, cars: R.cars, cover: R.base ? R.bldA / R.base * 100 : 0, farPct: R.base ? R.farFloor / R.base * 100 : 0, okAll: R.checks.every(c => c.ok !== false), profit: (R.fin.profitLo + R.fin.profitHi) / 2, perPing: R.fin.perUnitPing };
 }
 export function rankOptions(rows, max = 12) {
   const seen = new Set();
   const all = rows.filter(Boolean).sort((a, b) => (b.okAll - a.okAll) || (b.profit - a.profit) || (b.w - a.w))
-    .filter(o => { const k = [o.plan, o.park, o.floors, o.n].join(); if (seen.has(k)) return false; seen.add(k); return true; });
+    .filter(o => { const k = [o.plan, o.alsoA, o.park, o.floors, o.n].join(); if (seen.has(k)) return false; seen.add(k); return true; });
   // 每種配置方式至少保留最好的 2 個，避免前 12 名全是同一種
   const keep = new Set(), per = {};
-  all.forEach(o => { per[o.plan] = (per[o.plan] || 0) + 1; if (per[o.plan] <= 2) keep.add(o); });
+  all.forEach(o => { const pk = o.plan + (o.alsoA ? "+A" : ""); per[pk] = (per[pk] || 0) + 1; if (per[pk] <= 2) keep.add(o); });
   for (const o of all) { if (keep.size >= max) break; keep.add(o); }
   return all.filter(o => keep.has(o)).slice(0, Math.max(max, keep.size));
 }

@@ -1,7 +1,7 @@
 // 匯出評估資料（JSON），交給其他系統產生簡報
 // 格式說明見 docs/評估資料格式.md；欄位有變動時要更新 SCHEMA 版本
 import * as G from "./geom.js";
-import { PARK, PLAN, ROLE, linePts } from "./engine.js";
+import { PARK, PLAN, planName, ROLE, linePts } from "./engine.js";
 import { pick as pickMarket, rocText } from "./market.js";
 
 export const SCHEMA = "building-eval/1.0";
@@ -73,7 +73,7 @@ export function buildExport(C, R, S, opt = {}) {
     contactLength: r2(R.contact),
 
     layout: {
-      plan: PLAN[res.plan] || res.plan || "",
+      plan: planName(res.plan, res.alsoA) || res.plan || "",
       parking: PARK[res.mode] ? PARK[res.mode].label : "",
       placement: (L.anchor || "rear") === "rear" ? "建物從後側地界生成（保留前院）" : "建物緊接車位",
       unitCount: n, unitWidth: r2(res.w || L.w), unitFootprint: area(+L.foot), floors: +L.floors,
