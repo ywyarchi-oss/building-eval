@@ -265,7 +265,7 @@ export function compute(C, S, over = {}) {
   // 騎樓（使用者 2026-12-08 確認）：每戶建築面積已含騎樓；一樓騎樓不計樓地板與容積（技術規則第 162 條），但計入營造面積；騎樓上方不適用陽臺免計
   const arcA = R.units.reduce((s, u) => s + (u.arcA || 0), 0);
   R.n = n; R.bldA = n * foot; R.arcA = arcA;
-  if (R.hasArcade) { const d = Math.max(...bls.map(b => b.arcade || 0)); R.arcBehind = foot / (+lay.w || 1) - d; R.arcShort = R.arcBehind < stall.l - 1e-6; R.arcNoPark = R.units.filter(u => u.arc && !u.cars).length; }
+  if (R.hasArcade) { const d = Math.max(...bls.map(b => b.arcade || 0)); R.arcBehind = foot / (+lay.arcW > 0 ? +lay.arcW : +lay.w || 1) - d; R.arcShort = R.arcBehind < stall.l - 1e-6; R.arcNoPark = R.units.filter(u => u.arc && !u.cars).length; }
   R.floorTotal = n * (foot + bal) * floors - arcA;                           // 總樓地板（含陽臺；不含一樓騎樓）
   R.costFloor = R.floorTotal + arcA;                                         // 營造面積（含一樓騎樓）
   R.inA = inA;
@@ -535,7 +535,10 @@ function collinearChains(es) {
   return out;
 }
 // 方案 A：沿建築線排列
+// 騎樓戶面寬（使用者 2026-12-08：騎樓戶面寬與一般戶不同）：未填時同一般戶
+const arcWidth = o => +o.arcW > 0 ? +o.arcW : +o.w;
 function layA(ctx, f, o, g, t0, arc = 0) {
+  if (arc) o = { ...o, w: arcWidth(o) };
   // 騎樓戶：每戶建築面積含騎樓，騎樓後面的建物深 = 建物深 − 騎樓深；不夠放一樓室內車位就不排
   const b = +o.foot / +o.w - arc, out = [], cx = arc ? { ...ctx, anchor: "front" } : ctx;
   if (arc) g = arcGeom(g, ctx.stall, +o.w, b, o.arcPark);
@@ -558,10 +561,10 @@ function arcGeom(g, stall, w, behind, arcPark) {
 function addArcade(u, P, w, d) { u.arc = [P(0, -d), P(w, -d), P(w, 0), P(0, 0)]; u.arcA = w * d; }
 // 沿其他建築線補排：已排的戶與通路都當成障礙（建物從後側往前生成時，射線也會碰到它們）
 function fillOthers(ctx, lines, o, g, placed, blocks) {
-  const b = +o.foot / +o.w, w = +o.w, out = [];
+  const w0 = +o.w, wA = arcWidth(o), out = [];
   const edges = P => P.map((a, i) => [a, P[(i + 1) % P.length]]);
   for (const bl of lines) {
-    const f = bl.f;
+    const f = bl.f, w = bl.arcade ? wA : w0, b = +o.foot / w;
     for (let s = 0; s + w <= f.len + 1e-6;) {
       const obst = [...placed, ...out].map(v => v.c), segs = [...obst, ...blocks].flatMap(edges);
       const bb = bl.arcade ? b - bl.arcade : b; if (bl.arcade && bb < 1) break;   // 騎樓戶：建物深扣騎樓

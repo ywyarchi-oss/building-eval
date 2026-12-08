@@ -351,7 +351,9 @@ console.log("騎樓／無遮簷人行道退縮");
   ok("騎樓：選戶外 1 車（平行）時，沿騎樓的戶改室內 1 車，選項本身保留", a2.res.mode === "par" && a2.units.filter(u => u.arc).every(u => u.indoor && u.cars === 1) && a2.n > 0, [a2.n, a2.res.mode]);
   C.layout.park = "two"; C.layout.arcPark = "none"; const a3 = compute(C, S);
   ok("騎樓戶選「不設車位」：騎樓戶 0 車", a3.units.filter(u => u.arc).length > 0 && a3.units.filter(u => u.arc).every(u => u.cars === 0));
-  C.layout.arcPark = "auto";
+  C.layout.arcPark = "auto"; C.layout.arcW = 6.5; const a4 = compute(C, S);
+  ok("騎樓戶面寬單獨設定：騎樓戶 6.5 m，其他戶維持一般面寬", a4.units.filter(u => u.arc).length > 0 && a4.units.filter(u => u.arc).every(u => Math.abs(u.w - 6.5) < 1e-6) && a4.units.filter(u => !u.arc).every(u => Math.abs(u.w - +C.layout.w) < 1e-6), a4.units.map(u => u.w));
+  C.layout.arcW = "";
   Object.assign(C.layout, { foot: 40, w: 5.6 });
   C.layout.arcadeType = "walk";
 }

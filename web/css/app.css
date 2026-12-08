@@ -323,3 +323,5 @@ button.link{border:0;background:transparent;padding:6px 0;min-height:36px;text-d
 /* 轉角面向 */
 .corners{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
 .cbadge{cursor:pointer}
+/* 文字樣式的小按鈕（例：騎樓戶面寬「同一般戶」） */
+.linkbtn{min-height:0;padding:0 4px;border:0;background:none;color:var(--acc);font-size:12px;text-decoration:underline;cursor:pointer}
