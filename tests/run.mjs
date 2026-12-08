@@ -72,7 +72,7 @@ console.log("驗收案例 2：彰化縣花壇鄉溪南段 1434（2026-11-30）")
   C.layout.anchor = "front"; R = compute(C, S);
   ok("舊做法（建物緊接車位）：12 戶、前院都是 5.5 m", R.n === 12 && R.units.every(u => Math.abs(u.yard - 5.5) < 1e-6), R.n);
   C.layout.rear = 0; R = compute(C, S);
-  ok("舊做法、不留後側退距時 13 戶", R.n === 13, R.n);
+  ok("舊做法、不留後側退距時：內通路 13 戶；自動加沿建築線 14 戶且法規全符合", compute(C, S, { plan: "B" }).n === 13 && R.n === 14 && R.res.alsoA && R.checks.every(c => c.ok !== false), R.n);
   C.layout.anchor = "rear"; C.layout.rear = 1.5;
   C.layout.park = "in2"; C.layout.yardMin = 3; R = compute(C, S);
   ok("室內停車時前院仍 ≥ 前院最小深度 3 m", R.n > 0 && R.units.every(u => u.yard >= 3 - 1e-6), R.n);
@@ -282,6 +282,21 @@ console.log("通路轉角建物面向");
   ok("兩條通路端點相接（分開畫的 L）：1 個內角", e2.length === 1 && e2[0].a.side === -1 && e2[0].b.side === -1, e2);
   const z = cnt({}), z2 = cnt({ [e2[0].key]: "b" });
   ok("分開畫的 L：切換面向後轉角戶換邊", z.m["0:0:-1"] > z2.m["0:0:-1"] && z2.m["1:0:-1"] > z.m["1:0:-1"], [z.m, z2.m]);
+}
+
+console.log("配置方式複選（通路＋沿建築線）");
+{
+  const S = JSON.parse(JSON.stringify(DEFAULT_SETTINGS)), C = newCase(S);
+  C.parcels = [{ no: "1", poly: [[0, 0], [70, 0], [70, 34], [0, 34]], role: "base", edgeLabels: ["", "", "", ""] }];
+  Object.assign(C.site, { bc: 60, far: 240 });
+  C.bl = { mode: "draw", lines: [{ pts: [[0, 0], [70, 0]], flip: false, type: "setback" }] };
+  Object.assign(C.layout, { anchor: "front", park: "auto", w: 5, floors: 3 });
+  const n = (plan, alsoA, extra = {}) => { Object.assign(C.layout, { plan, alsoA, ...extra }); return compute(C, S); };
+  const a = n("A", 0), b = n("B", 0), ba = n("B", 1), au = n("auto", 0);
+  ok("內通路＋沿建築線：比單選更多戶，且沿建築線的戶不與通路重疊", ba.n > a.n && ba.n > b.n && ba.res.alsoA && ba.res.nLine > 0 && ba.checks.every(c => c.ok !== false), [a.n, b.n, ba.n]);
+  ok("自動也比較「內通路＋沿建築線」", au.n === ba.n && au.res.alsoA, au.n);
+  const d = n("D", 0, { paths: [[[10, 0], [10, 34]]] }), da = n("D", 1);
+  ok("手畫通路＋沿建築線：建築線上剩下的段補排", da.n > d.n && da.res.nLine > 0, [d.n, da.n]);
 }
 
 // 選擇性：直接讀 PDF

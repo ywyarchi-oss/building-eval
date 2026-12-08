@@ -1,6 +1,6 @@
 // 建築初期評估系統 — 畫面
 import * as G from "./geom.js";
-import { compute, newCase, PARK, PLAN, ROLE, optionCombos, optionRow, rankOptions, linePts, pathNormal, shiftPath, pathAnchors, optimizePaths } from "./engine.js";
+import { compute, newCase, PARK, PLAN, planName, ROLE, optionCombos, optionRow, rankOptions, linePts, pathNormal, shiftPath, pathAnchors, optimizePaths } from "./engine.js";
 import { parseCadastralPdf, edgeNeighbors, renderPageImage } from "./cadastral.js";
 import { store } from "./store.js";
 import { DEFAULT_SETTINGS } from "./settings.js";
@@ -575,7 +575,8 @@ function tabLay() {
   return `${msgs()}
   <div class="card"><h3>分戶</h3>
     <div data-live="layMsg"></div>
-    <div class="row"><label>配置方式</label><div class="seg">${Object.entries(PLAN).map(([k, t]) => `<button aria-pressed="${L.plan === k}" data-act="set" data-f="layout.plan" data-v="${k}">${t}</button>`).join("")}</div><span></span></div>
+    <div class="row"><label>配置方式</label><div class="seg">${Object.entries(PLAN).map(([k, t]) => { const on = L.plan === k || (k === "A" && ["B", "D"].includes(L.plan) && !!+L.alsoA); return `<button aria-pressed="${on}" data-act="plan-pick" data-v="${k}">${on && k !== "auto" ? "✓ " : ""}${t}</button>`; }).join("")}</div><span></span></div>
+    <p class="note" style="margin:-4px 0 10px">可複選：「內通路」或「手畫通路」可再加選「沿建築線」，通路兩側排完後，建築線上剩下的段再沿建築線補排。${L.plan === "auto" && res.alsoA ? `目前自動選到：<b>${planName(res.plan, true)}</b>。` : ""}</p>
     ${L.plan === "D" ? `<div class="pop"><b>手畫私設通路</b>：依序點通路中心線（起點在建築線上，或接在另一條通路上），可轉折、可畫多條。
       <div class="seg" style="margin-top:8px"><button aria-pressed="${A.mode === "path"}" data-act="path-new">新增一條通路</button><button data-act="path-done" ${A.mode === "path" && A.cur && A.cur.length >= 2 ? "" : "disabled"}>完成這條</button><button data-act="path-undo">取消上一點</button><button class="warn" data-act="path-clear">清除通路</button></div>
       <table style="margin-top:6px"><tbody>${(L.paths || []).map((pp, i) => { const pi = (R && R.pathInfo || [])[i] || {}; const n = pathNormal(pp), up = arrowOf(n), dn = arrowOf([-n[0], -n[1]]);
@@ -617,8 +618,8 @@ LIVE.layMsg = () => {
   const U = R.units, res = R.res || {};
   if (!U.length) return `<p class="msg bad">排不下：每戶需深 ${f2(+L.foot / +L.w + Math.max(S.stall.l, (L.anchor || "rear") === "rear" ? +(L.yardMin ?? 2) : 0) + +L.rear)} m 以上（前院＋建物＋後側退距）。可縮小每戶面積、改一樓室內停車，或調整建築線／通路。</p>`;
   const ind = U[0].indoor, left = +L.foot - U[0].cars * S.stall.w * S.stall.l;
-  return `<p class="msg ${res.mode === "two" ? "" : "mid"}">排出 <b>${U.length} 戶</b>（${PLAN[res.plan] || ""}），${PARK[res.mode] ? PARK[res.mode].label : ""}，${(L.anchor || "rear") === "rear" ? `建物從後側地界（退 ${f2(L.rear)} m）往通路生成，前院深 <b>${f2(Math.min(...U.map(u => u.yard)))}～${f2(Math.max(...U.map(u => u.yard)))} m</b>` : `每戶深 ${f2(U[0].d)} m`}，建物深 ${f2(+L.foot / +L.w)} m。
-    ${res.extra ? `<br>其中 <b>${res.extra} 戶</b>沿其他建築線排列（主要臨路以外）。` : ""}
+  return `<p class="msg ${res.mode === "two" ? "" : "mid"}">排出 <b>${U.length} 戶</b>（${planName(res.plan, res.alsoA)}${res.nLine ? `，其中沿建築線 ${res.nLine} 戶` : ""}），${PARK[res.mode] ? PARK[res.mode].label : ""}，${(L.anchor || "rear") === "rear" ? `建物從後側地界（退 ${f2(L.rear)} m）往通路生成，前院深 <b>${f2(Math.min(...U.map(u => u.yard)))}～${f2(Math.max(...U.map(u => u.yard)))} m</b>` : `每戶深 ${f2(U[0].d)} m`}，建物深 ${f2(+L.foot / +L.w)} m。
+    ${res.extra - (res.nLine || 0) > 0 ? `<br>其中 <b>${res.extra - (res.nLine || 0)} 戶</b>沿其他建築線排列（主要臨路以外）。` : ""}
     ${res.nA != null && res.nB != null ? `<br>同條件下：沿建築線 ${res.nA} 戶、內通路 ${res.nB} 戶。` : ""}
     ${R.W ? `<br>私設通路寬 ${R.W} m、長 ${f2(R.L)} m${R.pathArea ? `，約 ${areaTxt(R.pathArea)}` : ""}。` : ""}
     ${ind ? `<br>一樓扣除車位後室內約剩 <b>${f2(left)} m²</b>。` : ""}
@@ -629,7 +630,7 @@ function optsTable() {
   if (!A.opts.length) return `<p class="note">沒有排得下的方案。</p>`;
   // 一個方案一張卡片：標題＋利潤／關鍵數字／套用，手機上不必左右捲動
   return `<ol class="opts">${A.opts.map((o, i) => `<li class="opt${i === 0 ? " best" : ""}">
-    <div class="o-head"><span class="o-rank">${i + 1}</span><div class="o-title"><b>${PLAN[o.plan] ? PLAN[o.plan].replace(/（.*）/, "") : o.plan}</b><span>${esc(PARK[o.park].label)}</span>${o.okAll ? "" : `<span class="ng">法規不符</span>`}</div>
+    <div class="o-head"><span class="o-rank">${i + 1}</span><div class="o-title"><b>${planName(o.plan, o.alsoA).replace(/（.*）/, "")}</b><span>${esc(PARK[o.park].label)}</span>${o.okAll ? "" : `<span class="ng">法規不符</span>`}</div>
       <div class="o-profit"><small>利潤中位</small><b>${f0(o.profit)} 萬</b></div></div>
     <dl class="o-stats"><div><dt>戶數</dt><dd>${o.n} 戶</dd></div><div><dt>面寬</dt><dd>${o.w} m</dd></div><div><dt>樓層</dt><dd>${o.floors} 層</dd></div><div><dt>每戶</dt><dd>${f2(o.perPing)} 坪</dd></div><div><dt>建蔽</dt><dd>${f2(o.cover)}%</dd></div><div><dt>容積</dt><dd>${f2(o.farPct)}%</dd></div></dl>
     <button data-act="opt-apply" data-i="${i}">套用這個方案</button></li>`).join("")}</ol>`;
@@ -899,6 +900,16 @@ document.addEventListener("click", async e => {
     case "zoom-in": zoom(1 / 1.3); return;
     case "zoom-out": zoom(1.3); return;
     case "zoom-fit": A.vb = null; drawPlan(); return;
+    case "plan-pick": {
+      // 配置方式可複選：自動、沿建築線單選；內通路／手畫通路（兩者擇一）可再加「沿建築線」
+      const L = C.layout, v = b.dataset.v, cur = L.plan, also = !!+L.alsoA, road = ["B", "D"].includes(cur);
+      if (v === "auto") { L.plan = "auto"; L.alsoA = 0; }
+      else if (v === "A") { if (road) L.alsoA = also ? 0 : 1; else { L.plan = "A"; L.alsoA = 0; } }
+      else if (cur === v) { if (also) { L.plan = "A"; L.alsoA = 0; } else return; }   // 取消通路：剩沿建築線（若有勾）
+      else { L.alsoA = cur === "A" || (road && also) ? 1 : 0; L.plan = v; }
+      if (L.plan !== cur) { A.mode = L.plan === "D" ? "path" : "select"; A.cur = L.plan === "D" && !(L.paths || []).length ? [] : null; }
+      changed(true); return;
+    }
     case "set": { setPath(C, b.dataset.f, num(b.dataset.v)); if (b.dataset.f === "layout.plan") { A.mode = b.dataset.v === "D" ? "path" : "select"; A.cur = b.dataset.v === "D" && !(C.layout.paths || []).length ? [] : null; } changed(true); return; }
     case "trace": A.mode = "trace"; A.cur = []; A.vb = C.cad ? [0, 0, C.cad.W, C.cad.H] : A.vb; renderCase(); return;
     case "trace-undo": if (A.cur) A.cur.pop(); renderCase(); return;
@@ -960,7 +971,7 @@ document.addEventListener("click", async e => {
       return;
     }
     case "opts": await runOptions(); return;
-    case "opt-apply": { const o = A.opts[+b.dataset.i]; Object.assign(C.layout, { park: o.park, w: o.w, floors: o.floors, unitMode: "width", plan: ["A", "B", "D"].includes(o.plan) ? o.plan : C.layout.plan }); changed(true); toast("已套用方案"); return; }
+    case "opt-apply": { const o = A.opts[+b.dataset.i]; Object.assign(C.layout, { park: o.park, w: o.w, floors: o.floors, unitMode: "width", plan: ["A", "B", "D"].includes(o.plan) ? o.plan : C.layout.plan, alsoA: o.alsoA ? 1 : 0 }); changed(true); toast("已套用方案"); return; }
     case "fin-add": C.finance.items.push({ id: "i" + Date.now().toString(36), name: "新項目", method: "fixed", amount: 0 }); changed(true); return;
     case "fin-add-pocket": C.finance.items.push(b.dataset.v === "buy" ? { id: "acc" + Date.now().toString(36), name: "通路土地取得費", method: "fixed", amount: 0 } : { id: "rent" + Date.now().toString(36), name: "通路租金（年租 × 年數）", method: "fixed", amount: 0 }); changed(true); return;
     case "fin-del": C.finance.items.splice(+b.dataset.i, 1); changed(true); return;
