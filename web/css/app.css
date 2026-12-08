@@ -111,6 +111,17 @@ tr.new .bar i{background:var(--blu)}
 .sheet{background:var(--bg);width:100%;max-width:520px;border-radius:16px 16px 0 0;padding:14px 14px calc(14px + env(safe-area-inset-bottom));display:grid;gap:8px}
 .sheet button{min-height:50px;font-size:16px;text-align:left;padding:0 16px}
 .sheet .ghost{text-align:center;border:0;color:var(--mute)}
+/* 電腦版：數字列、分頁列固定不隨捲動；地圖接在下方並填滿剩餘高度 */
+@media(min-width:761px){
+  .kpis{position:sticky;top:var(--topD,62px);z-index:15;background:var(--bg);margin-bottom:0}
+  .main{padding-top:12px}
+  .tabs{position:sticky;top:var(--stk);z-index:12;background:var(--bg);padding-top:8px;margin-top:-8px}
+  :root{--stk:calc(var(--topD,62px) + var(--kpiH,70px))}
+}
+@media(min-width:981px){
+  .planbox{top:calc(var(--stk) + 12px);height:calc(100vh - var(--stk) - 28px - var(--footH,0px));min-height:420px}
+  #plan{height:auto;flex:1 1 0;min-height:0}
+}
 @media(max-width:980px) and (min-width:761px){.main{grid-template-columns:minmax(0,1fr)}.planbox{position:relative;top:0}#plan{height:62vh}.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
 /* ---------- 手機（主要使用情境） ---------- */
 @media(max-width:760px){
