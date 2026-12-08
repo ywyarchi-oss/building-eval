@@ -604,7 +604,7 @@ LIVE.layMsg = () => {
   if (!U.length) return `<p class="msg bad">排不下：每戶需深 ${f2(+L.foot / +L.w + Math.max(S.stall.l, (L.anchor || "rear") === "rear" ? +(L.yardMin ?? 2) : 0) + +L.rear)} m 以上（前院＋建物＋後側退距）。可縮小每戶面積、改一樓室內停車，或調整建築線／通路。</p>`;
   const ind = U[0].indoor, left = +L.foot - U[0].cars * S.stall.w * S.stall.l;
   return `<p class="msg ${res.mode === "two" ? "" : "mid"}">排出 <b>${U.length} 戶</b>（${planName(res.plan, res.alsoA)}${res.nLine ? `，其中沿建築線 ${res.nLine} 戶` : ""}），${PARK[res.mode] ? PARK[res.mode].label : ""}，${(L.anchor || "rear") === "rear" ? `建物從後側地界（退 ${f2(L.rear)} m）往通路生成，前院深 <b>${f2(Math.min(...U.map(u => u.yard)))}～${f2(Math.max(...U.map(u => u.yard)))} m</b>` : `每戶深 ${f2(U[0].d)} m`}，建物深 ${f2(+L.foot / +L.w)} m。
-    ${res.extra ? `<br>其中 <b>${res.extra} 戶</b>沿其他建築線排列（主要臨路以外）。` : ""}
+    ${res.extra - (res.nLine || 0) > 0 ? `<br>其中 <b>${res.extra - (res.nLine || 0)} 戶</b>沿其他建築線排列（主要臨路以外）。` : ""}
     ${res.nA != null && res.nB != null ? `<br>同條件下：沿建築線 ${res.nA} 戶、內通路 ${res.nB} 戶。` : ""}
     ${R.W ? `<br>私設通路寬 ${R.W} m、長 ${f2(R.L)} m${R.pathArea ? `，約 ${areaTxt(R.pathArea)}` : ""}。` : ""}
     ${ind ? `<br>一樓扣除車位後室內約剩 <b>${f2(left)} m²</b>。` : ""}
