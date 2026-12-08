@@ -200,14 +200,6 @@ export function compute(C, S, over = {}) {
   };
   R.hasArcade = bls.some(b => b.arcade > 0);
   const pickMode = (W, w) => {
-    // 騎樓：一樓騎樓後面直接是建物，只能室內車位
-    if (R.hasArcade) {
-      const ks = ["in2", "in1"].includes(lay.park) ? [lay.park] : ["in2", "in1"];
-      if (!["in2", "in1", "auto"].includes(lay.park)) R.arcadeParkNote = true;
-      let best = null;
-      for (const k of ks) { const r = run(k, W, w); if (r && r.units.length >= 2) return { mode: k, ...r }; if (r && (!best || r.units.length > best.units.length)) best = { mode: k, ...r }; }
-      return best || { mode: ks[0], units: [], plan: lay.plan };
-    }
     if (lay.park !== "auto") { const r = run(lay.park, W, w); return r ? { mode: lay.park, ...r } : { mode: lay.park, units: [], bad: true, plan: lay.plan }; }
     let best = null;
     for (const k of S.parkingAutoOrder) { const r = run(k, W, w); if (r && r.units.length >= 2) return { mode: k, ...r }; if (r && (!best || r.units.length > best.units.length)) best = { mode: k, ...r }; }
@@ -545,6 +537,7 @@ function collinearChains(es) {
 function layA(ctx, f, o, g, t0, arc = 0) {
   // 騎樓戶：每戶建築面積含騎樓，騎樓後面的建物深 = 建物深 − 騎樓深；不夠放一樓室內車位就不排
   const b = +o.foot / +o.w - arc, out = [], cx = arc ? { ...ctx, anchor: "front" } : ctx;
+  if (arc) g = arcGeom(g, ctx.stall, +o.w);
   if (arc && b < ctx.stall.l - 1e-6) return { units: out, arcShort: b };
   for (let s = 0; s + +o.w <= f.len + 1e-6;) {
     const P = (x, y) => f.at(s + x, t0 + y), u = makeUnit(P, g, +o.w, b, ctx.stall, ctx.rear, cx);
@@ -553,6 +546,12 @@ function layA(ctx, f, o, g, t0, arc = 0) {
   return { units: out };
 }
 // 騎樓戶：建物前方的騎樓（一樓開放、二樓以上蓋到建築線）
+// 騎樓戶的車位：一樓騎樓後面直接是建物，只能室內車位（戶外 2 車／2 車室內 → 室內 2 車；1 車 → 室內 1 車；面寬不夠放 2 車時改 1 車）
+function arcGeom(g, stall, w) {
+  if (g.indoor) return g;
+  const g2 = parkGeom("in2", stall), g1 = parkGeom("in1", stall);
+  return g.cars >= 2 && w >= g2.minW - 1e-9 ? g2 : g1;
+}
 function addArcade(u, P, w, d) { u.arc = [P(0, -d), P(w, -d), P(w, 0), P(0, 0)]; u.arcA = w * d; }
 // 沿其他建築線補排：已排的戶與通路都當成障礙（建物從後側往前生成時，射線也會碰到它們）
 function fillOthers(ctx, lines, o, g, placed, blocks) {
@@ -563,7 +562,7 @@ function fillOthers(ctx, lines, o, g, placed, blocks) {
     for (let s = 0; s + w <= f.len + 1e-6;) {
       const obst = [...placed, ...out].map(v => v.c), segs = [...obst, ...blocks].flatMap(edges);
       const bb = bl.arcade ? b - bl.arcade : b; if (bl.arcade && bb < ctx.stall.l - 1e-6) break;   // 騎樓戶：建物深扣騎樓，不足室內車位不排
-      const P = (x, y) => f.at(s + x, bl.t0 + y), u = makeUnit(P, g, w, bb, ctx.stall, ctx.rear, bl.arcade ? { ...ctx, anchor: "front" } : ctx, segs);
+      const P = (x, y) => f.at(s + x, bl.t0 + y), u = makeUnit(P, bl.arcade ? arcGeom(g, ctx.stall, w) : g, w, bb, ctx.stall, ctx.rear, bl.arcade ? { ...ctx, anchor: "front" } : ctx, segs);
       if (unitOK(ctx, u, [...obst, ...blocks.map(q => G.shrink(q))]) && !(u.back && [...obst].some(q => G.overlap(G.shrink(u.back), q)))) { if (bl.arcade) addArcade(u, P, w, bl.arcade); u.line = bl.label; u.blKey = bl.key; out.push(u); s += w; } else s += 0.1;
     }
   }
