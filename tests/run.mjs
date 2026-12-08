@@ -322,6 +322,10 @@ console.log("手畫通路超出基地自動截掉");
   Object.assign(C.layout, { plan: "D", anchor: "front", park: "two", w: 5, floors: 3, paths: [[[20, 0], [20, 38]]] });
   const R = compute(C, S);
   ok("通路畫到基地外 8 m：截到地界，長度 30 m、超出 8 m", Math.abs(R.pathInfo[0].len - 30) < .05 && Math.abs(R.res.trim[0] - 8) < .05 && R.res.paths[0][1][1] <= 30 + 1e-6, `${R.pathInfo[0].len} ${R.res.trim[0]}`);
+  C.parcels[0].poly = [[0, 0], [40, 0], [40, 40], [0, 30]];   // 上緣斜的：x=20 處 y=35，通路兩側 x=17、23 處 y=34.25、35.75
+  Object.assign(C.layout, { pw: 6, paths: [[[20, 0], [20, 50]]] });
+  const R2 = compute(C, S);
+  ok("斜交地界：通路延伸到較遠一側碰到地界（35.75 m），不留三角缺口", Math.abs(R2.pathInfo[0].len - 35.75) < .05, R2.pathInfo[0].len);
 }
 
 console.log("騎樓／無遮簷人行道退縮");
@@ -341,6 +345,21 @@ console.log("騎樓／無遮簷人行道退縮");
   C.bl = { mode: "draw", lines: [{ pts: [[0, 0], [40, 0]], flip: false, type: "setback", sb: 3.75 }] };
   const rd = compute(C, S);
   ok("手畫建築線填退縮 3.75 m：戶從線往內 3.75 m 起排，騎樓檢討符合", Math.abs(minY(rd) - 3.75) < 1e-6 && rd.checks.find(c => c.item.startsWith("騎樓")).ok === true);
+  C.bl = { mode: "auto", lines: [] }; C.roads[0].setback = null;
+  C.layout.arcadeType = "arcade"; Object.assign(C.layout, { w: 5, foot: 40 });
+  const a0 = compute(C, S);
+  ok("騎樓：每戶 40 m²、面寬 5 m → 騎樓後建物 4.25 m 放不下室內車位，騎樓戶自動不設車位", a0.arcShort && Math.abs(a0.arcBehind - 4.25) < 1e-6 && a0.units.some(u => u.arc) && a0.units.filter(u => u.arc).every(u => u.cars === 0), a0.n);
+  C.layout.foot = 60; const a1 = compute(C, S), fl = +C.layout.floors;
+  ok("騎樓：建築面積含騎樓；一樓騎樓不計總建坪、計入營造面積；只能室內車位", a1.n > 0 && a1.units.every(u => u.arc && u.indoor) && Math.abs(a1.bldA - a1.n * 60) < 1e-6 && Math.abs(a1.floorTotal - (a1.n * 60 * fl - a1.arcA)) < 1e-6 && Math.abs(a1.costFloor - a1.n * 60 * fl) < 1e-6 && a1.zones.some(z => z.label === "騎樓 3.75 m"), [a1.n, a1.res.mode]);
+  C.layout.park = "par"; C.layout.w = 5.5; const a2 = compute(C, S);
+  ok("騎樓：選戶外 1 車（平行）時，沿騎樓的戶改室內 1 車，選項本身保留", a2.res.mode === "par" && a2.units.filter(u => u.arc).every(u => u.indoor && u.cars === 1) && a2.n > 0, [a2.n, a2.res.mode]);
+  C.layout.park = "two"; C.layout.arcPark = "none"; const a3 = compute(C, S);
+  ok("騎樓戶選「不設車位」：騎樓戶 0 車", a3.units.filter(u => u.arc).length > 0 && a3.units.filter(u => u.arc).every(u => u.cars === 0));
+  C.layout.arcPark = "auto"; C.layout.arcW = 6.5; const a4 = compute(C, S);
+  ok("騎樓戶面寬單獨設定：騎樓戶 6.5 m，其他戶維持一般面寬", a4.units.filter(u => u.arc).length > 0 && a4.units.filter(u => u.arc).every(u => Math.abs(u.w - 6.5) < 1e-6) && a4.units.filter(u => !u.arc).every(u => Math.abs(u.w - +C.layout.w) < 1e-6), a4.units.map(u => u.w));
+  C.layout.arcW = "";
+  Object.assign(C.layout, { foot: 40, w: 5.6 });
+  C.layout.arcadeType = "walk";
 }
 
 // 選擇性：直接讀 PDF
