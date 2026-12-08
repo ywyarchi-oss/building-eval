@@ -78,11 +78,17 @@ export function compute(C, S, over = {}) {
   const sbRule = plan ? pickRule(plan.setback, pctx) : null;
   R.plan = plan; R.planCtx = pctx; R.planSetback = sbRule;
   if (C.bl.mode === "draw") {
+    const frontOf = f => { let fr = 0; for (let j = 0; j < 200; j++) if (allR.inside(f.at(f.len * (j + .5) / 200, .02))) fr += f.len / 200; return fr; };
+    const Ps = (C.bl.lines || []).map(l => framePoly(l, all.map(p => p.poly), frontOf));
+    R.linePairs = facingPairs(Ps);
+    R.sameSide = sameSidePairs(Ps).filter(x => !R.linePairs.some(pr => pr[0] === x.pair[0] && pr[1] === x.pair[1]));
     (C.bl.lines || []).forEach((l, k) => {
-      const P = framePoly(l, all.map(p => p.poly), f => { let fr = 0; for (let j = 0; j < 200; j++) if (allR.inside(f.at(f.len * (j + .5) / 200, .02))) fr += f.len / 200; return fr; });
+      const P = Ps[k];
       if (!P) return;
       const z = l.type === "road" ? "road" : "setback";
-      P.zones.forEach(q => zones.push({ type: z, poly: q, label: `建築線 ${k + 1}` }));
+      // 道路兩側各畫一條建築線（道路側互相面對）時，外側區域只到對面那條線為止
+      const opp = R.linePairs.filter(pr => pr.includes(k)).map(pr => Ps[pr[0] === k ? pr[1] : pr[0]].main);
+      P.zones.forEach(q => { let o = q; opp.forEach(f => { if (o.length > 2) o = G.clip(o, p => -f.loc(p)[1]); }); if (o.length > 2) zones.push({ type: z, poly: o, label: `建築線 ${k + 1}` }); });
       // 每一組「方向相近的連續段」是一條排戶基準線
       P.frames.forEach((f, r) => {
         const multi = P.frames.length > 1, segs = P.segs.slice(f.run[0], f.run[1] + 1);
@@ -153,6 +159,12 @@ export function compute(C, S, over = {}) {
     return best || { mode: "two", units: [], plan: lay.plan };
   };
   let W = +lay.pw > 0 ? +lay.pw : S.privateRoad.bigWidth, L = 0, Wreq = 0, res = { units: [], plan: lay.plan, mode: "two" };
+  // 主要臨路未指定且有多條時：各試一次，取排得最多戶者（例：道路兩側各一條建築線，較長那條不一定排得多）
+  if (main && !pocket && !cand.some(b => b.key === lay.main) && cand.length > 1) {
+    let best = null;
+    for (const c of [...cand].sort((x, y) => y.frontage - x.frontage).slice(0, 4)) { main = c; const r = pickMode(W); const n = r.units.length; if (!best || n > best.n) best = { n, c }; }
+    main = best.c; R.main = main; R.mainAuto = true;
+  }
   const floorsOf = n => n * (+lay.foot) * (+lay.floors);
   if (main) {
     for (let it = 0; it < 4; it++) {
@@ -316,7 +328,31 @@ export function framePoly(l, polys, frontOf) {
     const t0 = Math.max(...part.flatMap(f => [f.e0, f.e1]).map(p => G.dot(G.sub(p, a), n)));
     return Object.assign(G.lineFrame(G.add(a, G.mul(n, t0)), G.add(b, G.mul(n, t0)), n), { run: [i, j], frontage });
   });
-  return { segs: fs, zones: [...zs, ...wedges].filter(z => z.length > 2), frames, len: fs.reduce((s2, f) => s2 + f.len, 0) };
+  return { segs: fs, zones: [...zs, ...wedges].filter(z => z.length > 2), frames, main: frames.reduce((a2, b2) => b2.frontage > a2.frontage ? b2 : a2, frames[0]), len: fs.reduce((s2, f) => s2 + f.len, 0) };
+}
+
+// 兩條手畫建築線是否面對面（道路側互相朝向對方、大致平行、彼此在對方的道路側）→ 中間是道路
+export function facingPairs(Ps) {
+  const out = [];
+  for (let i = 0; i < Ps.length; i++) for (let j = i + 1; j < Ps.length; j++) {
+    const A = Ps[i] && Ps[i].main, B = Ps[j] && Ps[j].main; if (!A || !B) continue;
+    if (G.dot(A.n, B.n) > -0.8) continue;                                   // 道路側需相對（夾角 > 約 145°）
+    const bm = B.at(B.len / 2, 0), am = A.at(A.len / 2, 0);
+    if (A.loc(bm)[1] < 0 && B.loc(am)[1] < 0 && -A.loc(bm)[1] < 60) out.push([i, j]);
+  }
+  return out;
+}
+// 兩條線大致平行、道路側同向（使用者可能想表示「中間是道路」）→ 回傳需翻轉的線
+export function sameSidePairs(Ps) {
+  const out = [];
+  for (let i = 0; i < Ps.length; i++) for (let j = i + 1; j < Ps.length; j++) {
+    const A = Ps[i] && Ps[i].main, B = Ps[j] && Ps[j].main; if (!A || !B) continue;
+    if (G.dot(A.n, B.n) < 0.8) continue;
+    const bm = B.at(B.len / 2, 0), d = A.loc(bm)[1];
+    if (Math.abs(d) < 1 || Math.abs(d) > 60) continue;
+    out.push({ pair: [i, j], flip: d < 0 ? j : i });                       // B 在 A 的道路側 → 翻轉 B；否則翻轉 A
+  }
+  return out;
 }
 
 // ---------- 袋地：經通路地連接建築線 ----------

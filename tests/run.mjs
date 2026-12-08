@@ -250,6 +250,19 @@ console.log("土管要點範本（彰化縣 20 份）");
   ok("員林整體開發單元：後院 1.5 m 檢討", compute(C, S).checks.find(c => c.item === "後院深度").ok === false);
 }
 
+console.log("道路兩側各一條手畫建築線");
+{
+  const C = caseFrom(fx("1434"));
+  Object.assign(C.site, { bc: 60, far: 240 });
+  C.bl = { mode: "draw", lines: [{ pts: [[38, 74.6], [62, 71.6]], flip: false, type: "setback" }, { pts: [[38, 78.6], [64, 75.4]], flip: false, type: "setback" }] };
+  const R0 = compute(C, S);
+  ok("兩條平行線道路側同向 → 提示並指出要翻轉哪一條", R0.sameSide.length === 1 && R0.sameSide[0].flip === 1);
+  C.bl.lines[1].flip = true; C.bl.lines.forEach(l => l.type = "road");
+  const R1 = compute(C, S);
+  ok("面對面：中間為道路（只扣兩線之間），南側土地仍為基地", R1.linePairs.length === 1 && R1.roadZoneArea > 60 && R1.roadZoneArea < 110 && R1.setbackArea === 0, R1.roadZoneArea.toFixed(1));
+  ok("主要臨路自動選排得最多者", R1.n === 12 && R1.main.key === "L0", `${R1.n} ${R1.main.key}`);
+}
+
 // 選擇性：直接讀 PDF
 const pdfDir = path.join(DIR, "pdf");
 const pdfjsPath = process.env.PDFJS || ["node_modules/pdfjs-dist/legacy/build/pdf.mjs", "/opt/npm-tools/node_modules/pdfjs-dist/legacy/build/pdf.mjs"].map(p => path.resolve(p)).find(p => fs.existsSync(p));

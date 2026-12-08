@@ -265,7 +265,11 @@ function drawPlan() {
   // 選取的邊
   if (A.sels && A.sels.length && R && R.bedges) R.bedges.filter(x => A.sels.includes(x.key)).forEach(e => { s += `<line x1="${e.a[0]}" y1="${e.a[1]}" x2="${e.b[0]}" y2="${e.b[1]}" stroke="var(--blu)" stroke-width="${sw * 7}" stroke-opacity=".45" stroke-linecap="round"/>`; });
   // 手畫中的線
-  if (C.bl.mode === "draw") (C.bl.lines || []).forEach((l, i) => { const P = linePts(l); if (P.length < 2) return; P.forEach(q => s += `<circle cx="${q[0]}" cy="${q[1]}" r="${px * 4}" fill="var(--red)"/>`); const k = Math.floor((P.length - 2) / 2), m = G.lerp(P[k], P[k + 1], .5); s += `<text x="${m[0]}" y="${m[1] - fs * .6}" font-size="${fs}" fill="var(--red)" text-anchor="middle" font-weight="700">${i + 1}${l.type === "road" ? " 退讓道路" : ""}</text>`; });
+  if (C.bl.mode === "draw") (C.bl.lines || []).forEach((l, i) => { const P = linePts(l); if (P.length < 2) return; P.forEach(q => s += `<circle cx="${q[0]}" cy="${q[1]}" r="${px * 4}" fill="var(--red)"/>`); const k = Math.floor((P.length - 2) / 2), paired = (R && R.linePairs || []).some(pr => pr.includes(i)), m = paired ? G.add(P[0], G.mul(G.sub(P[0], P[1]), fs * 1.2 / G.dist(P[0], P[1]))) : G.lerp(P[k], P[k + 1], .5); s += `<text x="${m[0]}" y="${m[1] - fs * .6}" font-size="${fs}" fill="var(--red)" text-anchor="middle" font-weight="700">${i + 1}${(R && R.linePairs || []).some(pr => pr.includes(i)) ? "" : l.type === "road" ? " 退讓道路" : ""}</text>`; });
+  // 道路兩側的建築線：在兩線中間標「道路」
+  if (C.bl.mode === "draw" && R && R.linePairs) R.linePairs.forEach(([a, b]) => { const pa = linePts(C.bl.lines[a]), pb = linePts(C.bl.lines[b]); if (pa.length < 2 || pb.length < 2) return;
+    const ma = G.lerp(pa[0], pa[pa.length - 1], .5), mb = G.lerp(pb[0], pb[pb.length - 1], .5), m = G.lerp(ma, mb, .5);
+    s += `<text x="${m[0]}" y="${m[1] + fs * .35}" font-size="${fs * 1.1}" fill="var(--ink)" text-anchor="middle" font-weight="700" paint-order="stroke" stroke="var(--bg)" stroke-width="${fs * .25}">道路（約 ${f2(G.dist(ma, mb))} m）</text>`; });
   if (A.cur && A.cur.length) {
     const col = A.mode === "path" ? "var(--ink)" : A.mode === "trace" ? "var(--grn)" : "var(--red)";
     s += `<polyline points="${A.cur.map(pt).join(" ")}" fill="none" stroke="${col}" stroke-width="${sw * 2.5}"/>` + A.cur.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="${px * 4.5}" fill="${col}" stroke="var(--bg)" stroke-width="${px * 1.5}"/>`).join("");
@@ -518,14 +522,16 @@ function tabBL() {
   } else {
     h += `<div class="card"><h3>手畫建築線</h3>
       ${A.mode === "bl" ? `<p class="msg mid">畫線中：在地圖上點各點，用地圖下方的按鈕完成或結束。</p>` : `<button class="pri" data-act="mode" data-v="bl">${(C.bl.lines || []).length ? "再畫一條建築線" : "開始畫建築線"}</button>`}
+      ${(R && R.sameSide || []).map(x => `<div class="msg mid" style="margin-top:10px">建築線 ${x.pair[0] + 1}、${x.pair[1] + 1} 大致平行。<b>兩條線中間是道路嗎？</b><br><button class="pri" style="margin-top:8px" data-act="line-pair" data-a="${x.pair[0]}" data-b="${x.pair[1]}" data-f="${x.flip}">是，中間是道路（不計入基地）</button></div>`).join("")}
       <div class="items" style="margin-top:10px">${(C.bl.lines || []).map((l, i) => { const P = linePts(l), len = P.slice(1).reduce((t, q, j) => t + G.dist(q, P[j]), 0);
-        return `<div class="item line"><div class="l-head"><b class="l-no">${i + 1}</b><span>${f2(len)} m${P.length > 2 ? `<span class="note">・${P.length} 點・${P.length - 2} 個轉折</span>` : ""}</span><button class="l-del warn" data-act="line-del" data-i="${i}" aria-label="刪除建築線 ${i + 1}">刪除</button></div>
+        const mate = (R && R.linePairs || []).filter(pr => pr.includes(i)).map(pr => (pr[0] === i ? pr[1] : pr[0]) + 1);
+        return `<div class="item line"><div class="l-head"><b class="l-no">${i + 1}</b><span>${f2(len)} m${P.length > 2 ? `<span class="note">・${P.length} 點・${P.length - 2} 個轉折</span>` : ""}${mate.length ? `<span class="note">・與建築線 ${mate.join("、")} 之間為道路</span>` : ""}</span><button class="l-del warn" data-act="line-del" data-i="${i}" aria-label="刪除建築線 ${i + 1}">刪除</button></div>
         <div class="seg"><button aria-pressed="${l.type !== "road"}" data-act="line-type" data-i="${i}" ${l.type !== "road" ? "disabled" : ""}>退縮建築（計入基地）</button><button aria-pressed="${l.type === "road"}" data-act="line-type" data-i="${i}" ${l.type === "road" ? "disabled" : ""}>退讓道路（不計基地）</button><button data-act="line-flip" data-i="${i}">⇄ 翻轉道路側</button></div></div>`; }).join("")}</div>
       ${(C.bl.lines || []).length > 1 ? `<button class="link warn" data-act="bl-clear">全部清除</button>` : ""}
       <p class="note">「退讓道路」：外側土地變成道路，不計入基地面積；「退縮建築」：仍計入基地，但不可蓋建物、不可停車。</p></div>`;
   }
   if (R && R.ok && R.bls.length > 1) {
-    h += `<div class="card"><h3>主要臨路（排戶依據）</h3><select data-f="layout.main"><option value="">自動（最長者）</option>${R.bls.filter(b => b.onBuild).map(b => `<option value="${esc(b.key)}" ${C.layout.main === b.key ? "selected" : ""}>${esc(b.label)}（${f2(b.frontage)} m）</option>`).join("")}</select></div>`;
+    h += `<div class="card"><h3>主要臨路（排戶依據）</h3><select data-f="layout.main"><option value="">自動（排最多戶者）</option>${R.bls.filter(b => b.onBuild).map(b => `<option value="${esc(b.key)}" ${C.layout.main === b.key ? "selected" : ""}>${esc(b.label)}（${f2(b.frontage)} m）</option>`).join("")}</select></div>`;
   }
   return h;
 }
@@ -893,6 +899,7 @@ document.addEventListener("click", async e => {
     case "bl-done": finishBL(); return;
     case "bl-undo": if (A.cur && A.cur.length) A.cur.pop(); else if (C.bl.lines.length) { A.mode = "bl"; A.cur = linePts(C.bl.lines.pop()).slice(0, -1); } changed(true); return;
     case "bl-clear": C.bl.lines = []; A.cur = A.mode === "bl" ? [] : null; changed(true); return;
+    case "line-pair": { const f = C.bl.lines[+b.dataset.f]; f.flip = !f.flip; [+b.dataset.a, +b.dataset.b].forEach(i => C.bl.lines[i].type = "road"); changed(true); toast("已設為道路兩側：中間為道路，不計入基地面積"); return; }
     case "line-type": { const l = C.bl.lines[+b.dataset.i]; l.type = l.type === "road" ? "setback" : "road"; changed(true); return; }
     case "line-flip": { const l = C.bl.lines[+b.dataset.i]; l.flip = !l.flip; changed(true); return; }
     case "line-del": C.bl.lines.splice(+b.dataset.i, 1); changed(true); return;
