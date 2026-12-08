@@ -25,6 +25,7 @@ function parkGeom(k, st) {
     case "par": return { p: W, minW: L, cars: 1, parallel: true };
     case "in2": return { p: 0, minW: 2 * W, cars: 2, indoor: true };
     case "in1": return { p: 0, minW: W, cars: 1, indoor: true };
+    case "none": return { p: 0, minW: 0, cars: 0, indoor: true };   // 不設車位（騎樓戶可選）
   }
 }
 
@@ -264,7 +265,7 @@ export function compute(C, S, over = {}) {
   // 騎樓（使用者 2026-12-08 確認）：每戶建築面積已含騎樓；一樓騎樓不計樓地板與容積（技術規則第 162 條），但計入營造面積；騎樓上方不適用陽臺免計
   const arcA = R.units.reduce((s, u) => s + (u.arcA || 0), 0);
   R.n = n; R.bldA = n * foot; R.arcA = arcA;
-  if (R.hasArcade) { const d = Math.max(...bls.map(b => b.arcade || 0)); R.arcBehind = foot / (+lay.w || 1) - d; R.arcShort = R.arcBehind < stall.l - 1e-6; }
+  if (R.hasArcade) { const d = Math.max(...bls.map(b => b.arcade || 0)); R.arcBehind = foot / (+lay.w || 1) - d; R.arcShort = R.arcBehind < stall.l - 1e-6; R.arcNoPark = R.units.filter(u => u.arc && !u.cars).length; }
   R.floorTotal = n * (foot + bal) * floors - arcA;                           // 總樓地板（含陽臺；不含一樓騎樓）
   R.costFloor = R.floorTotal + arcA;                                         // 營造面積（含一樓騎樓）
   R.inA = inA;
@@ -537,8 +538,8 @@ function collinearChains(es) {
 function layA(ctx, f, o, g, t0, arc = 0) {
   // 騎樓戶：每戶建築面積含騎樓，騎樓後面的建物深 = 建物深 − 騎樓深；不夠放一樓室內車位就不排
   const b = +o.foot / +o.w - arc, out = [], cx = arc ? { ...ctx, anchor: "front" } : ctx;
-  if (arc) g = arcGeom(g, ctx.stall, +o.w);
-  if (arc && b < ctx.stall.l - 1e-6) return { units: out, arcShort: b };
+  if (arc) g = arcGeom(g, ctx.stall, +o.w, b, o.arcPark);
+  if (arc && b < 1) return { units: out };   // 騎樓後面幾乎沒有建物
   for (let s = 0; s + +o.w <= f.len + 1e-6;) {
     const P = (x, y) => f.at(s + x, t0 + y), u = makeUnit(P, g, +o.w, b, ctx.stall, ctx.rear, cx);
     if (unitOK(ctx, u, out.map(v => v.c))) { if (arc) addArcade(u, P, +o.w, arc); out.push(u); s += +o.w; } else s += 0.1;
@@ -547,7 +548,9 @@ function layA(ctx, f, o, g, t0, arc = 0) {
 }
 // 騎樓戶：建物前方的騎樓（一樓開放、二樓以上蓋到建築線）
 // 騎樓戶的車位：一樓騎樓後面直接是建物，只能室內車位（戶外 2 車／2 車室內 → 室內 2 車；1 車 → 室內 1 車；面寬不夠放 2 車時改 1 車）
-function arcGeom(g, stall, w) {
+// arcPark：auto＝室內放得下就設、放不下就不設；none＝一律不設（使用者 2026-12-08：騎樓可不配停車位）
+function arcGeom(g, stall, w, behind, arcPark) {
+  if (arcPark === "none" || behind < stall.l - 1e-6) return parkGeom("none", stall);
   if (g.indoor) return g;
   const g2 = parkGeom("in2", stall), g1 = parkGeom("in1", stall);
   return g.cars >= 2 && w >= g2.minW - 1e-9 ? g2 : g1;
@@ -561,8 +564,8 @@ function fillOthers(ctx, lines, o, g, placed, blocks) {
     const f = bl.f;
     for (let s = 0; s + w <= f.len + 1e-6;) {
       const obst = [...placed, ...out].map(v => v.c), segs = [...obst, ...blocks].flatMap(edges);
-      const bb = bl.arcade ? b - bl.arcade : b; if (bl.arcade && bb < ctx.stall.l - 1e-6) break;   // 騎樓戶：建物深扣騎樓，不足室內車位不排
-      const P = (x, y) => f.at(s + x, bl.t0 + y), u = makeUnit(P, bl.arcade ? arcGeom(g, ctx.stall, w) : g, w, bb, ctx.stall, ctx.rear, bl.arcade ? { ...ctx, anchor: "front" } : ctx, segs);
+      const bb = bl.arcade ? b - bl.arcade : b; if (bl.arcade && bb < 1) break;   // 騎樓戶：建物深扣騎樓
+      const P = (x, y) => f.at(s + x, bl.t0 + y), u = makeUnit(P, bl.arcade ? arcGeom(g, ctx.stall, w, bb, o.arcPark) : g, w, bb, ctx.stall, ctx.rear, bl.arcade ? { ...ctx, anchor: "front" } : ctx, segs);
       if (unitOK(ctx, u, [...obst, ...blocks.map(q => G.shrink(q))]) && !(u.back && [...obst].some(q => G.overlap(G.shrink(u.back), q)))) { if (bl.arcade) addArcade(u, P, w, bl.arcade); u.line = bl.label; u.blKey = bl.key; out.push(u); s += w; } else s += 0.1;
     }
   }
