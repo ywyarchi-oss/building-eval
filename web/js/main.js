@@ -253,8 +253,8 @@ function drawPlan() {
     // 轉角面向：在內角放可點的標記，箭頭為目前建物面向的通路方向
     A.cornerBadges = [];
     if (R.res && R.res.plan === "D" && R.res.corners && A.mode === "select") R.res.corners.forEach((c, i) => {
-      const bis = G.add(c.dirA, c.dirB), bl = Math.hypot(...bis) || 1, W2 = (R.W || 6) / 2, pos = G.add(c.at, G.mul(bis, (W2 + 3.2) / bl));
-      const fb = (C.layout.cornerFace || {})[c.key] === "b", d = fb ? c.dirB : c.dirA, r = px * 15;
+      const bis = G.add(c.dirA, c.dirB), bl = Math.hypot(...bis) || 1, W2 = (R.W || 6) / 2, pos = G.add(c.at, G.mul(bis, (W2 + 4.5) / bl));
+      const fb = (C.layout.cornerFace || {})[c.key] === "b", d = fb ? G.mul(c.dirA, -1) : G.mul(c.dirB, -1), r = px * 15;   // 箭頭指向轉角戶面對的通路
       A.cornerBadges.push({ key: c.key, pos, r });
       s += `<g class="cbadge"><circle cx="${pos[0]}" cy="${pos[1]}" r="${r}" fill="var(--acc)" stroke="var(--bg)" stroke-width="${px * 2}"/>
         <line x1="${pos[0] - d[0] * r * .55}" y1="${pos[1] - d[1] * r * .55}" x2="${pos[0] + d[0] * r * .55}" y2="${pos[1] + d[1] * r * .55}" stroke="var(--on-acc)" stroke-width="${px * 2.4}" stroke-linecap="round"/>
@@ -562,9 +562,9 @@ function tabLay() {
       <table style="margin-top:6px"><tbody>${(L.paths || []).map((pp, i) => { const pi = (R && R.pathInfo || [])[i] || {}; const n = pathNormal(pp), up = arrowOf(n), dn = arrowOf([-n[0], -n[1]]);
         return `<tr><td><b>通路 ${i + 1}</b></td><td class="n">${f2(pi.len)} m</td><td>${pi.conn ? `<span class="ok">接${esc(pi.conn)}</span>` : `<span class="ng">未連接</span>`}</td><td><button class="warn" data-act="path-del" data-i="${i}">刪除</button></td></tr>
         <tr class="sub"><td colspan="4"><div class="nudge"><span>平移</span>${[[1, .5], [1, .1], [-1, .1], [-1, .5]].map(([sg, d]) => `<button data-act="path-nudge" data-i="${i}" data-d="${sg * d}" aria-label="通路 ${i + 1} 往${sg > 0 ? up.t : dn.t}移 ${d} m">${sg > 0 ? up.a : dn.a} ${d}</button>`).join("")}</div></td></tr>`; }).join("")}</tbody></table>
-      ${R && R.res && R.res.plan === "D" && (R.res.corners || []).length ? `<div class="corners"><b>轉角建物面向</b><p class="note" style="margin:2px 0 8px">通路轉角的內側，建物可以面向任一條通路。也可以直接點地圖上的藍色「轉角」標記切換。</p>
+      ${R && R.res && R.res.plan === "D" && (R.res.corners || []).length ? `<div class="corners"><b>轉角建物面向</b><p class="note" style="margin:2px 0 8px">通路轉角內側的那幾戶，可選擇面向哪一條通路。也可以直接點地圖上的藍色圓形標記切換，箭頭指的就是轉角戶面對的通路。</p>
         ${R.res.corners.map((c, i) => { const fb = (L.cornerFace || {})[c.key] === "b", la = c.junction ? `通路 ${c.a.pi + 1}` : `通路 ${c.a.pi + 1} 第 ${c.a.si + 1} 段`, lb = c.junction ? `通路 ${c.b.pi + 1}` : `通路 ${c.b.pi + 1} 第 ${c.b.si + 1} 段`;
-          return `<div class="row"><label>轉角 ${i + 1}</label><div class="seg"><button aria-pressed="${!fb}" data-act="corner" data-k="${c.key}" data-v="a">${arrowOf(c.dirA).a} 面向${la}</button><button aria-pressed="${fb}" data-act="corner" data-k="${c.key}" data-v="b">${arrowOf(c.dirB).a} 面向${lb}</button></div><span></span></div>`; }).join("")}</div>` : ""}
+          return `<div class="row"><label>轉角 ${i + 1}</label><div class="seg"><button aria-pressed="${!fb}" data-act="corner" data-k="${c.key}" data-v="a">${arrowOf(G.mul(c.dirB, -1)).a} 面向${la}</button><button aria-pressed="${fb}" data-act="corner" data-k="${c.key}" data-v="b">${arrowOf(G.mul(c.dirA, -1)).a} 面向${lb}</button></div><span></span></div>`; }).join("")}</div>` : ""}
       ${(L.paths || []).length ? `<button class="pri" data-act="path-opt" style="margin-top:8px">自動微調通路位置（找戶數最多）</button>
       <p class="note">手畫的位置差幾十公分，就可能少排一整排。可用箭頭逐次平移 0.1／0.5 m，或按「自動微調」：每條通路前後各試 3 m，找戶數最多、移動最少的位置。起點會沿通路方向重新接回建築線（或另一條通路）。</p>` : ""}</div>` : ""}
     ${L.unitMode === "count" ? `<div class="row"><label>戶數</label><input type="number" min="1" data-f="layout.count" value="${esc(L.count)}"><output data-live="countW"></output></div>` : `<div class="row"><label>每戶面寬</label><input type="range" min="${S.unit.wMin}" max="${S.unit.wMax}" step="0.1" data-f="layout.w" value="${L.w}"><output data-live="w"></output></div>`}
