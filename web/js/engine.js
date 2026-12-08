@@ -153,7 +153,15 @@ export function compute(C, S, over = {}) {
     };
     // 複選（2026-12-08）：內通路／手畫通路＋沿建築線，通路兩側先排，主要臨路線上剩下的段再沿建築線補排
     const alsoA = !!+lay.alsoA;
-    if (plan === "D") { const d = layD(ctx, o, g, W, lay.paths || [], lay.cornerFace || {}); return { plan: "D", alsoA, ...more(d, d.polys, alsoA) }; }
+    if (plan === "D") {
+      const d = layD(ctx, o, g, W, lay.paths || [], lay.cornerFace || {}), r1 = more(d, d.polys, alsoA);
+      if (!alsoA) return { plan: "D", alsoA, ...r1 };
+      // 另一種順序：先沿主要臨路建築線排，再排通路兩側（轉角、斜向通路時，建築線上常可多排），取戶數多者
+      const line = fillOthers(ctx, [main], o, g, [], d.polys), d2 = layD(ctx, o, g, W, lay.paths || [], lay.cornerFace || {}, line);
+      const r2 = more({ ...d2, units: [...line, ...d2.units] }, d2.polys);
+      const pick = r2.units.length > r1.units.length ? { ...r2, nLine: line.length, lineFirst: true } : r1;
+      return { plan: "D", alsoA, ...pick };
+    }
     const A = plan === "B" ? null : more(layA(ctx, main.f, o, g, main.t0));
     const B0 = plan === "A" ? null : layB(ctx, main, o, g, W);
     const B = B0 && more(B0, B0.road ? [B0.road.poly] : []);
@@ -593,9 +601,10 @@ export function pathCorners(pathsIn, W = 6) {
   });
   return out;
 }
-function layD(ctx, o, g, W, pathsIn, faces = {}) {
+function layD(ctx, o, g, W, pathsIn, faces = {}, pre = []) {
   const paths = pathsIn.filter(p => p.length >= 2), polys = pathPolys(paths, W), units = [];
-  const pathSegs = polys.flatMap(P => P.map((a, i) => [a, P[(i + 1) % P.length]]));
+  const edgesOf = P => P.map((a, i) => [a, P[(i + 1) % P.length]]);
+  const pathSegs = [...polys, ...pre.map(v => v.c)].flatMap(edgesOf);   // pre：先排好的戶（例：先沿建築線排），當作障礙
   const b = +o.foot / +o.w, w = +o.w;
   // 排列順序：依通路、段、側；轉角選「面向 b 段」時，把 b 段該側移到 a 段該側之前
   const id = r => `${r.pi}:${r.si}:${r.side}`;
@@ -612,7 +621,7 @@ function layD(ctx, o, g, W, pathsIn, faces = {}) {
     for (let x = 0; x + w <= L + 1e-6;) {
       const P = (xx, yy) => G.add(G.add(a, G.mul(u, x + xx)), G.mul(n, side * (W / 2 + yy)));
       const un = makeUnit(P, g, w, b, ctx.stall, ctx.rear, ctx, pathSegs);
-      if (unitOK(ctx, un, [...polys.map(q => G.shrink(q)), ...units.map(v => v.c)])) { un.face = id({ pi, si, side }); units.push(un); x += w; } else x += .1;
+      if (unitOK(ctx, un, [...polys.map(q => G.shrink(q)), ...pre.map(v => v.c), ...units.map(v => v.c)]) && !(un.back && pre.some(v => G.overlap(G.shrink(un.back), v.c)))) { un.face = id({ pi, si, side }); units.push(un); x += w; } else x += .1;
     }
   }
   // 連接檢查：起點或終點在建築線上，或接到另一條通路
