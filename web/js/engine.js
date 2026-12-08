@@ -111,8 +111,14 @@ export function compute(C, S, over = {}) {
         const sb = sbInfo.sb, back = rd.setback == null || rd.setback === "" ? (sbRule ? sbRule.m : 0) : +rd.setback || 0;
         if (sb > 0) zones.push({ type: "road", poly: [f.at(0, -300), f.at(f.len, -300), f.at(f.len, sb), f.at(0, sb)], label: "道路退讓" });
         if (back > 0) zones.push({ type: "setback", poly: [f.at(0, sb), f.at(f.len, sb), f.at(f.len, sb + back), f.at(0, sb + back)], label: "退縮建築" });
-        bls.push({ key: e.key, f, sb, t0: sb + back, frontage: e.len, onBuild: e.onBuild, road: k, label: rd.label, width: +rd.width || 0 });
       });
+      // 同一條道路上、首尾相接且共線的地界邊（例：兩筆地號接在一起的臨路邊）合成一條建築線，排戶時可跨地號連續排（2026-12-08）
+      const sb = sbInfo.sb, back = rd.setback == null || rd.setback === "" ? (sbRule ? sbRule.m : 0) : +rd.setback || 0;
+      for (const ch of collinearChains(es)) {
+        const a0 = ch[0].a, b0 = ch[ch.length - 1].b, main = ch.reduce((x, y) => (y.len > x.len ? y : x));
+        const f = G.lineFrame(a0, b0, ch[0].n), len = ch.reduce((t, e) => t + e.len, 0);
+        bls.push({ key: main.key, keys: ch.map(e => e.key), f, sb, t0: sb + back, frontage: len, onBuild: ch.some(e => e.onBuild), road: k, label: rd.label, width: +rd.width || 0 });
+      }
     });
   }
   R.bls = bls;
@@ -491,6 +497,24 @@ function unitOK(ctx, u, extra = []) {
   return true;
 }
 
+// 把首尾相接、方向相同（夾角 < 約 0.5°）且同側臨路的邊串成一條；其他邊各自一條
+function collinearChains(es) {
+  const left = [...es], out = [], dir = e => G.mul(G.sub(e.b, e.a), 1 / (e.len || 1));
+  const same = (e1, e2) => { const u = dir(e1), v = dir(e2); return Math.abs(u[0] * v[1] - u[1] * v[0]) < 0.009 && G.dot(u, v) > 0 && G.dot(e1.n, e2.n) > 0.99; };
+  while (left.length) {
+    const ch = [left.shift()];
+    for (let grew = true; grew;) {
+      grew = false;
+      for (let i = 0; i < left.length; i++) {
+        const e = left[i];
+        if (G.dist(e.a, ch[ch.length - 1].b) < 0.05 && same(ch[ch.length - 1], e)) { ch.push(e); left.splice(i, 1); grew = true; break; }
+        if (G.dist(e.b, ch[0].a) < 0.05 && same(e, ch[0])) { ch.unshift(e); left.splice(i, 1); grew = true; break; }
+      }
+    }
+    out.push(ch);
+  }
+  return out;
+}
 // 方案 A：沿建築線排列
 function layA(ctx, f, o, g, t0) {
   const b = +o.foot / +o.w, out = [];
