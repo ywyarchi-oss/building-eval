@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import * as G from "../web/js/geom.js";
-import { compute, newCase, optimizePaths, shiftPath, pathAnchors } from "../web/js/engine.js";
+import { compute, newCase, optimizePaths, shiftPath, pathAnchors, pathCorners } from "../web/js/engine.js";
 import { edgeNeighbors } from "../web/js/cadastral.js";
 import { DEFAULT_SETTINGS } from "../web/js/settings.js";
 import { pick, roadOf } from "../web/js/market.js";
@@ -261,6 +261,27 @@ console.log("道路兩側各一條手畫建築線");
   const R1 = compute(C, S);
   ok("面對面：中間為道路（只扣兩線之間），南側土地仍為基地", R1.linePairs.length === 1 && R1.roadZoneArea > 60 && R1.roadZoneArea < 110 && R1.setbackArea === 0, R1.roadZoneArea.toFixed(1));
   ok("主要臨路自動選排得最多者", R1.n === 12 && R1.main.key === "L0", `${R1.n} ${R1.main.key}`);
+}
+
+console.log("通路轉角建物面向");
+{
+  const S = JSON.parse(JSON.stringify(DEFAULT_SETTINGS)), C = newCase(S);
+  C.parcels = [{ no: "1", poly: [[0, 0], [50, 0], [50, 50], [0, 50]], role: "base", edgeLabels: ["", "", "", ""] }];
+  Object.assign(C.site, { bc: 60, far: 240 });
+  C.bl = { mode: "draw", lines: [{ pts: [[0, 0], [50, 0]], flip: false, type: "setback" }] };
+  Object.assign(C.layout, { plan: "D", anchor: "front", park: "auto", w: 5, floors: 3, paths: [[[18, 0], [18, 32], [50, 32]]] });
+  const cs = pathCorners(C.layout.paths);
+  ok("L 形通路：找到 1 個內角", cs.length === 1 && cs[0].key === "p0v1");
+  const cnt = f => { C.layout.cornerFace = f; const R = compute(C, S), m = {}; R.units.forEach(u => m[u.face] = (m[u.face] || 0) + 1); return { R, m }; };
+  const x = cnt({}), y = cnt({ p0v1: "b" });
+  ok("轉角改面向第 2 段：轉角戶從第 1 段移到第 2 段", x.m["0:0:-1"] > y.m["0:0:-1"] && y.m["0:1:-1"] > x.m["0:1:-1"] && x.R.res.corners.length === 1, [x.m, y.m]);
+  C.layout.paths = [[[18, 0], [18, 48]], [[18, 30], [50, 30]]];
+  ok("T 字路口：支線兩側各 1 個轉角", pathCorners(C.layout.paths).length === 2);
+  C.layout.paths = [[[18, 0], [18, 32]], [[18, 32], [50, 32]]];
+  const e2 = pathCorners(C.layout.paths);
+  ok("兩條通路端點相接（分開畫的 L）：1 個內角", e2.length === 1 && e2[0].a.side === -1 && e2[0].b.side === -1, e2);
+  const z = cnt({}), z2 = cnt({ [e2[0].key]: "b" });
+  ok("分開畫的 L：切換面向後轉角戶換邊", z.m["0:0:-1"] > z2.m["0:0:-1"] && z2.m["1:0:-1"] > z.m["1:0:-1"], [z.m, z2.m]);
 }
 
 // 選擇性：直接讀 PDF
