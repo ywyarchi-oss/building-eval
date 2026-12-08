@@ -160,10 +160,12 @@ export function compute(C, S, over = {}) {
     // 複選（2026-12-08）：內通路／手畫通路＋沿建築線，通路兩側先排，主要臨路線上剩下的段再沿建築線補排
     const alsoA = !!+lay.alsoA;
     if (plan === "D") {
-      const d = layD(ctx, o, g, W, lay.paths || [], lay.cornerFace || {}), r1 = more(d, d.polys, alsoA);
+      // 手畫通路超出基地的部分自動截掉（通路整個寬度都要在基地內）
+      const tp = trimPaths(lay.paths || [], ctx.allR, W), PS = tp.paths;
+      const d = { ...layD(ctx, o, g, W, PS, lay.cornerFace || {}), trim: tp.cut }, r1 = more(d, d.polys, alsoA);
       if (!alsoA) return { plan: "D", alsoA, ...r1 };
       // 另一種順序：先沿主要臨路建築線排，再排通路兩側（轉角、斜向通路時，建築線上常可多排），取戶數多者
-      const line = fillOthers(ctx, [main], o, g, [], d.polys), d2 = layD(ctx, o, g, W, lay.paths || [], lay.cornerFace || {}, line);
+      const line = fillOthers(ctx, [main], o, g, [], d.polys), d2 = { ...layD(ctx, o, g, W, PS, lay.cornerFace || {}, line), trim: tp.cut };
       const r2 = more({ ...d2, units: [...line, ...d2.units] }, d2.polys);
       const pick = r2.units.length > r1.units.length ? { ...r2, nLine: line.length, lineFirst: true } : r1;
       return { plan: "D", alsoA, ...pick };
@@ -624,6 +626,25 @@ export function pathCorners(pathsIn, W = 6) {
     });
   });
   return out;
+}
+// 手畫通路截到基地內：沿中心線取樣，最後一個在基地內的位置之後截掉（只截尾端超出的部分）
+export function trimPaths(paths, region, W) {
+  const cut = [];
+  const out = paths.map(pp => {
+    if (!pp || pp.length < 2) { cut.push(0); return pp; }
+    const segs = pp.slice(1).map((b, i) => { const a = pp[i], L = G.dist(a, b); return { a, b, L, u: L ? G.mul(G.sub(b, a), 1 / L) : [1, 0] }; });
+    const total = segs.reduce((t, q) => t + q.L, 0);
+    const at = d => { let r = d; for (let i = 0; i < segs.length; i++) { const q = segs[i]; if (r <= q.L || i === segs.length - 1) return { p: G.add(q.a, G.mul(q.u, Math.min(r, q.L))), u: q.u, i }; r -= q.L; } };
+    const ok = d => region.inside(at(d).p);   // 以中心線為準；通路寬度超出地界的斜角，畫面與面積都會裁到基地內
+    let last = -1; for (let d = 0; d <= total + 1e-9; d += .2) if (ok(Math.min(d, total))) last = Math.min(d, total);
+    if (last < 0 || total - last < .05) { cut.push(0); return pp; }
+    let lo = last, hi = Math.min(total, last + .2);
+    while (hi - lo > .01) { const m = (lo + hi) / 2; if (ok(m)) lo = m; else hi = m; }
+    const e = at(lo), q = [...pp.slice(0, e.i + 1), e.p];
+    cut.push(total - lo);
+    return q.filter((p, i) => i === 0 || G.dist(p, q[i - 1]) > 1e-6);
+  });
+  return { paths: out, cut };
 }
 function layD(ctx, o, g, W, pathsIn, faces = {}, pre = []) {
   const paths = pathsIn.filter(p => p.length >= 2), polys = pathPolys(paths, W), units = [];

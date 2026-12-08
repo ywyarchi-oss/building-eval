@@ -582,7 +582,7 @@ function tabLay() {
     ${L.plan === "D" ? `<div class="pop"><b>手畫私設通路</b>：依序點通路中心線（起點在建築線上，或接在另一條通路上），可轉折、可畫多條。
       <div class="seg" style="margin-top:8px"><button aria-pressed="${A.mode === "path"}" data-act="path-new">新增一條通路</button><button data-act="path-done" ${A.mode === "path" && A.cur && A.cur.length >= 2 ? "" : "disabled"}>完成這條</button><button data-act="path-undo">取消上一點</button><button class="warn" data-act="path-clear">清除通路</button></div>
       <table style="margin-top:6px"><tbody>${(L.paths || []).map((pp, i) => { const pi = (R && R.pathInfo || [])[i] || {}; const n = pathNormal(pp), up = arrowOf(n), dn = arrowOf([-n[0], -n[1]]);
-        return `<tr><td><b>通路 ${i + 1}</b></td><td class="n">${f2(pi.len)} m</td><td>${pi.conn ? `<span class="ok">接${esc(pi.conn)}</span>` : `<span class="ng">未連接</span>`}</td><td><button class="warn" data-act="path-del" data-i="${i}">刪除</button></td></tr>
+        return `<tr><td><b>通路 ${i + 1}</b></td><td class="n">${f2(pi.len)} m${R && R.res && R.res.trim && R.res.trim[i] > .05 ? `<br><small class="mid">超出基地 ${f2(R.res.trim[i])} m 已截掉</small>` : ""}</td><td>${pi.conn ? `<span class="ok">接${esc(pi.conn)}</span>` : `<span class="ng">未連接</span>`}</td><td><button class="warn" data-act="path-del" data-i="${i}">刪除</button></td></tr>
         <tr class="sub"><td colspan="4"><div class="nudge"><span>平移</span>${[[1, .5], [1, .1], [-1, .1], [-1, .5]].map(([sg, d]) => `<button data-act="path-nudge" data-i="${i}" data-d="${sg * d}" aria-label="通路 ${i + 1} 往${sg > 0 ? up.t : dn.t}移 ${d} m">${sg > 0 ? up.a : dn.a} ${d}</button>`).join("")}</div></td></tr>`; }).join("")}</tbody></table>
       ${R && R.res && R.res.plan === "D" && (R.res.corners || []).length ? `<div class="corners"><b>轉角建物面向</b><p class="note" style="margin:2px 0 8px">通路轉角內側的那幾戶，可選擇面向哪一條通路。也可以直接點地圖上的藍色圓形標記切換，箭頭指的就是轉角戶面對的通路。</p>
         ${R.res.corners.map((c, i) => { const fb = (L.cornerFace || {})[c.key] === "b", la = c.junction ? `通路 ${c.a.pi + 1}` : `通路 ${c.a.pi + 1} 第 ${c.a.si + 1} 段`, lb = c.junction ? `通路 ${c.b.pi + 1}` : `通路 ${c.b.pi + 1} 第 ${c.b.si + 1} 段`;
@@ -750,6 +750,8 @@ async function openReport() {
   if (!D) { toast("報告產生失敗：資料不完整，請先完成基地與配置"); return; }
   // 報告中的配置圖：不要固定寬高，隨版面縮放
   if (D.images && D.images.planSvg) D.images.planSvg = D.images.planSvg.replace(/\swidth="\d+"\sheight="\d+"/, "");
+  // 報告裡的圖另用一組 id：列印時畫面上的地圖會隱藏，共用 id 的裁切範圍會失效（通路會畫出地界外）
+  if (D.images && D.images.planSvg) D.images.planSvg = D.images.planSvg.replace(/id="(cpAll|hatch)"/g, 'id="rp-$1"').replace(/url\(#(cpAll|hatch)\)/g, "url(#rp-$1)");
   if (!$("reportCss")) { const st = document.createElement("style"); st.id = "reportCss"; st.textContent = REPORT_CSS; document.head.appendChild(st); }
   let box = $("report");
   if (!box) { box = document.createElement("div"); box.id = "report"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", "評估報告"); document.body.appendChild(box); }
