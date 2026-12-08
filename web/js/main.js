@@ -182,17 +182,18 @@ function refreshLive() {
 function renderKpis() {
   const R = A.R; if (!R || !$("kpis")) return;
   const fin = R.fin || {}, mid = fin.cost != null ? (fin.profitLo + fin.profitHi) / 2 : null;
-  if (R.ok && !R.main) { $("kpis").innerHTML = [["—", "可排戶數"], [areaMain(R.base), "計算用基地面積"], ["—", "私設通路寬度"], ["—", "法規不符"], ["—", "預估利潤（中位）"]].map(x => `<div class="kpi"><b>${x[0]}</b><span>${x[1]}</span></div>`).join(""); return; }
+  if (R.ok && !R.main) { $("kpis").innerHTML = [["—", "可排戶數"], ["—", "總建坪"], [areaMain(R.base), "計算用基地面積"], ["—", "私設通路寬度"], ["—", "法規不符"], ["—", "預估利潤（中位）"]].map(x => `<div class="kpi"><b>${x[0]}</b><span>${x[1]}</span></div>`).join(""); return; }
   const k = [
     [R.ok ? `${R.n} 戶` : "—", "可排戶數", R.ok && !R.n],
+    [R.ok && R.n ? `${f2(ping(R.floorTotal))} 坪` : "—", "總建坪"],
     [R.ok ? areaMain(R.base) : "—", "計算用基地面積"],
     [R.ok && R.W ? `${R.W} m` : "—", "私設通路寬度"],
     [R.ok ? `${R.checks.filter(c => c.ok === false).length} 項` : "—", "法規不符", R.ok && R.checks.some(c => c.ok === false)],
     [R.ok && R.n ? `${f0(mid)} 萬` : "—", "預估利潤（中位）", R.ok && R.n && mid < 0]
   ];
-  $("kpis").innerHTML = k.filter((x, i) => !(i === 2 && x[0] === "—")).map(x => `<div class="kpi${x[2] ? " warn" : ""}"><b>${x[0]}</b><span>${x[1]}</span></div>`).join("");
+  $("kpis").innerHTML = k.filter((x, i) => !(i === 3 && x[0] === "—")).map(x => `<div class="kpi${x[2] ? " warn" : ""}"><b>${x[0]}</b><span>${x[1]}</span></div>`).join("");
   const mk = $("mapkpi");
-  if (mk) mk.innerHTML = `<span class="${k[0][2] ? "warn" : ""}"><b>${k[0][0]}</b></span><span class="${k[3][2] ? "warn" : ""}">法規不符 <b>${k[3][0]}</b></span><span class="${k[4][2] ? "warn" : ""}">利潤 <b>${k[4][0]}</b></span>`;
+  if (mk) mk.innerHTML = `<span class="${k[0][2] ? "warn" : ""}"><b>${k[0][0]}</b></span><span>總建坪 <b>${k[1][0]}</b></span><span class="${k[4][2] ? "warn" : ""}">法規不符 <b>${k[4][0]}</b></span><span class="${k[5][2] ? "warn" : ""}">利潤 <b>${k[5][0]}</b></span>`;
 }
 function renderHint() {
   const h = $("hint"); if (!h) return;
@@ -619,6 +620,7 @@ LIVE.layMsg = () => {
   if (!U.length) return `<p class="msg bad">排不下：每戶需深 ${f2(+L.foot / +L.w + Math.max(S.stall.l, (L.anchor || "rear") === "rear" ? +(L.yardMin ?? 2) : 0) + +L.rear)} m 以上（前院＋建物＋後側退距）。可縮小每戶面積、改一樓室內停車，或調整建築線／通路。</p>`;
   const ind = U[0].indoor, left = +L.foot - U[0].cars * S.stall.w * S.stall.l;
   return `<p class="msg ${res.mode === "two" ? "" : "mid"}">排出 <b>${U.length} 戶</b>（${planName(res.plan, res.alsoA)}${res.nLine ? `，其中沿建築線 ${res.nLine} 戶` : ""}），${PARK[res.mode] ? PARK[res.mode].label : ""}，${(L.anchor || "rear") === "rear" ? `建物從後側地界（退 ${f2(L.rear)} m）往通路生成，前院深 <b>${f2(Math.min(...U.map(u => u.yard)))}～${f2(Math.max(...U.map(u => u.yard)))} m</b>` : `每戶深 ${f2(U[0].d)} m`}，建物深 ${f2(+L.foot / +L.w)} m。
+    <br>總建坪 <b>${f2(ping(R.floorTotal))} 坪</b>（${f2(R.floorTotal)} m²）＝ 每戶 ${f2(ping(R.floorTotal / U.length))} 坪 × ${U.length} 戶（建築面積 ${f2(+L.foot)} m²${+L.balcony ? `＋陽臺 ${f2(+L.balcony)} m²` : ""} × ${L.floors} 層）。
     ${res.extra - (res.nLine || 0) > 0 ? `<br>其中 <b>${res.extra - (res.nLine || 0)} 戶</b>沿其他建築線排列（主要臨路以外）。` : ""}
     ${res.nA != null && res.nB != null ? `<br>同條件下：沿建築線 ${res.nA} 戶、內通路 ${res.nB} 戶。` : ""}
     ${R.W ? `<br>私設通路寬 ${R.W} m、長 ${f2(R.L)} m${R.pathArea ? `，約 ${areaTxt(R.pathArea)}` : ""}。` : ""}
