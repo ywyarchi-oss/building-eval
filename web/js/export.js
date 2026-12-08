@@ -81,7 +81,7 @@ export function buildExport(C, R, S, opt = {}) {
       perUnitFloorArea: area(n ? R.floorTotal / n : 0),
       frontYard: yards.length ? { min: r2(Math.min(...yards)), max: r2(Math.max(...yards)), minimumRule: (L.anchor || "rear") === "rear" ? r2(L.yardMin ?? 2) : null } : null,
       rearSetback: r2(L.rear),
-      arcade: R.arcA ? { units: U.filter(u => u.arc).length, area: area(R.arcA), note: "一樓騎樓、二樓以上蓋到建築線；騎樓計入建築面積，二樓以上計入樓地板與容積" } : null,
+      arcade: R.arcA ? { units: U.filter(u => u.arc).length, area: area(R.arcA), note: "一樓騎樓、二樓以上蓋到建築線；每戶建築面積含騎樓，一樓騎樓不計樓地板與容積、計入營造面積" } : null,
       cars: R.cars, legalParking: R.legalPark,
       privateRoad: R.W ? { width: R.W, requiredWidth: R.Wreq, length: r2(R.L), custom: +L.pw > 0 } : null,
       units: U.map((u, i) => ({ no: i + 1, width: r2(u.w), frontYard: r2(u.yard), cars: u.cars, indoorParking: u.indoor }))

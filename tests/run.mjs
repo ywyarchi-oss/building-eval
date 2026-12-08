@@ -342,8 +342,12 @@ console.log("騎樓／無遮簷人行道退縮");
   const rd = compute(C, S);
   ok("手畫建築線填退縮 3.75 m：戶從線往內 3.75 m 起排，騎樓檢討符合", Math.abs(minY(rd) - 3.75) < 1e-6 && rd.checks.find(c => c.item.startsWith("騎樓")).ok === true);
   C.bl = { mode: "auto", lines: [] }; C.roads[0].setback = null;
-  const w0 = compute(C, S); C.layout.arcadeType = "arcade"; const a1 = compute(C, S);
-  ok("騎樓：二樓以上蓋到建築線、只能室內車位；騎樓計入建築面積與樓地板", a1.units.every(u => u.arc && u.indoor) && a1.arcA > 0 && Math.abs(a1.bldA - (a1.n * 40 + a1.arcA)) < 1e-6 && Math.abs(a1.floorTotal - a1.n * 40 * +C.layout.floors - a1.arcA * (+C.layout.floors - 1)) < 1e-6 && a1.zones.some(z => z.label === "騎樓 3.75 m") && !w0.units.some(u => u.arc), [w0.n, a1.n, a1.res.mode]);
+  C.layout.arcadeType = "arcade"; Object.assign(C.layout, { w: 5, foot: 40 });
+  const a0 = compute(C, S);
+  ok("騎樓：每戶 40 m²、面寬 5 m → 騎樓後建物只剩 4.25 m，放不下室內車位，提示", a0.arcShort && Math.abs(a0.arcBehind - 4.25) < 1e-6 && !a0.units.some(u => u.arc));
+  C.layout.foot = 60; const a1 = compute(C, S), fl = +C.layout.floors;
+  ok("騎樓：建築面積含騎樓；一樓騎樓不計總建坪、計入營造面積；只能室內車位", a1.n > 0 && a1.units.every(u => u.arc && u.indoor) && Math.abs(a1.bldA - a1.n * 60) < 1e-6 && Math.abs(a1.floorTotal - (a1.n * 60 * fl - a1.arcA)) < 1e-6 && Math.abs(a1.costFloor - a1.n * 60 * fl) < 1e-6 && a1.zones.some(z => z.label === "騎樓 3.75 m"), [a1.n, a1.res.mode]);
+  Object.assign(C.layout, { foot: 40, w: 5.6 });
   C.layout.arcadeType = "walk";
 }
 

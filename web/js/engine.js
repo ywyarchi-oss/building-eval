@@ -269,12 +269,14 @@ export function compute(C, S, over = {}) {
   const bal = +lay.balcony || 0;
   const balEx = Math.min(bal, Math.max(S.balcony.ratio * foot, S.balcony.min));
   const inA = R.units.reduce((s, u) => s + (u.indoor ? u.cars * stall.w * stall.l : 0), 0);
-  // 騎樓：騎樓計入建築面積；二樓以上騎樓上方計入樓地板與容積，一樓法定騎樓不計容積（技術規則第 162 條）
-  const arcA = R.units.reduce((s, u) => s + (u.arcA || 0), 0), arcUp = arcA * Math.max(0, floors - 1);
-  R.n = n; R.bldA = n * foot + arcA; R.arcA = arcA;
-  R.floorTotal = n * (foot + bal) * floors + arcUp;                          // 營造用總樓地板（含陽臺、騎樓上方）
+  // 騎樓（使用者 2026-12-08 確認）：每戶建築面積已含騎樓；一樓騎樓不計樓地板與容積（技術規則第 162 條），但計入營造面積；騎樓上方不適用陽臺免計
+  const arcA = R.units.reduce((s, u) => s + (u.arcA || 0), 0);
+  R.n = n; R.bldA = n * foot; R.arcA = arcA;
+  if (R.hasArcade) { const d = Math.max(...bls.map(b => b.arcade || 0)); R.arcBehind = foot / (+lay.w || 1) - d; R.arcShort = R.arcBehind < stall.l - 1e-6; }
+  R.floorTotal = n * (foot + bal) * floors - arcA;                           // 總樓地板（含陽臺；不含一樓騎樓）
+  R.costFloor = R.floorTotal + arcA;                                         // 營造面積（含一樓騎樓）
   R.inA = inA;
-  R.farFloor = n * (foot + (bal - balEx)) * floors + arcUp - (S.indoorParkingExemptFar ? inA : 0);
+  R.farFloor = n * (foot + (bal - balEx)) * floors - arcA - (S.indoorParkingExemptFar ? inA : 0);
   R.cars = R.units.reduce((s, u) => s + u.cars, 0);
   const bc = (+C.site.bc || 0) / 100, far = (+C.site.far || 0) / 100, bonus = (+C.site.bonus || 0) / 100;
   R.coverMax = R.base * bc; R.farBase = R.base * far; R.farMax = R.farBase * (1 + bonus);
@@ -541,7 +543,9 @@ function collinearChains(es) {
 }
 // 方案 A：沿建築線排列
 function layA(ctx, f, o, g, t0, arc = 0) {
-  const b = +o.foot / +o.w, out = [], cx = arc ? { ...ctx, anchor: "front" } : ctx;
+  // 騎樓戶：每戶建築面積含騎樓，騎樓後面的建物深 = 建物深 − 騎樓深；不夠放一樓室內車位就不排
+  const b = +o.foot / +o.w - arc, out = [], cx = arc ? { ...ctx, anchor: "front" } : ctx;
+  if (arc && b < ctx.stall.l - 1e-6) return { units: out, arcShort: b };
   for (let s = 0; s + +o.w <= f.len + 1e-6;) {
     const P = (x, y) => f.at(s + x, t0 + y), u = makeUnit(P, g, +o.w, b, ctx.stall, ctx.rear, cx);
     if (unitOK(ctx, u, out.map(v => v.c))) { if (arc) addArcade(u, P, +o.w, arc); out.push(u); s += +o.w; } else s += 0.1;
@@ -558,7 +562,8 @@ function fillOthers(ctx, lines, o, g, placed, blocks) {
     const f = bl.f;
     for (let s = 0; s + w <= f.len + 1e-6;) {
       const obst = [...placed, ...out].map(v => v.c), segs = [...obst, ...blocks].flatMap(edges);
-      const P = (x, y) => f.at(s + x, bl.t0 + y), u = makeUnit(P, g, w, b, ctx.stall, ctx.rear, bl.arcade ? { ...ctx, anchor: "front" } : ctx, segs);
+      const bb = bl.arcade ? b - bl.arcade : b; if (bl.arcade && bb < ctx.stall.l - 1e-6) break;   // 騎樓戶：建物深扣騎樓，不足室內車位不排
+      const P = (x, y) => f.at(s + x, bl.t0 + y), u = makeUnit(P, g, w, bb, ctx.stall, ctx.rear, bl.arcade ? { ...ctx, anchor: "front" } : ctx, segs);
       if (unitOK(ctx, u, [...obst, ...blocks.map(q => G.shrink(q))]) && !(u.back && [...obst].some(q => G.overlap(G.shrink(u.back), q)))) { if (bl.arcade) addArcade(u, P, w, bl.arcade); u.line = bl.label; u.blKey = bl.key; out.push(u); s += w; } else s += 0.1;
     }
   }
@@ -799,7 +804,7 @@ function arcadeCheck(C, S, R) {
 // ---------- 財務（萬元） ----------
 export function finance(C, R) {
   const items = C.finance.items || [], out = {};
-  const landPing = G.toPing(R.ownArea || 0), floorPing = G.toPing(R.floorTotal || 0);
+  const landPing = G.toPing(R.ownArea || 0), floorPing = G.toPing(R.costFloor || R.floorTotal || 0);
   const rows = [];
   // 先算非百分比，再算百分比（可互相引用一層）
   const val = it => {
@@ -812,7 +817,7 @@ export function finance(C, R) {
     const v = val(it); out[it.id] = v;
     const ref = it.method === "pct" ? items.find(x => x.id === it.of) : null;
     // 計算式用的數值（畫面組成「351.91 坪 × 10 萬／坪 ＝ 3,519 萬」）
-    const fx = it.method === "area" ? { kind: "area", qty: it.basis === "floor" ? floorPing : landPing, qtyName: it.basis === "floor" ? "總樓地板" : "土地", unit: +it.unit || 0 }
+    const fx = it.method === "area" ? { kind: "area", qty: it.basis === "floor" ? floorPing : landPing, qtyName: it.basis === "floor" ? (R.arcA ? "總樓地板＋一樓騎樓" : "總樓地板") : "土地", unit: +it.unit || 0 }
       : it.method === "pct" ? { kind: "pct", refName: ref ? ref.name : "?", refVal: ref && ref.method !== "pct" ? val(ref) : 0, pct: +it.pct || 0 }
       : { kind: "fixed" };
     rows.push({ ...it, value: v, fx, basisText: it.method === "area" ? `${fx.qty.toFixed(2)} 坪 × ${it.unit} 萬` : it.method === "pct" ? `${fx.refName} × ${it.pct}%` : "直接輸入" });
