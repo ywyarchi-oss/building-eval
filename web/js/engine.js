@@ -528,7 +528,7 @@ export function pathPolys(paths, W) {
 }
 // 手畫通路的轉角：兩段通路夾出的內角區域，建物可面向其中任一段
 //  每個轉角 { key, at, a, b }，a、b 為 { pi, si, side }（通路、段、哪一側）；預設 a 先排（a 段優先）
-export function pathCorners(pathsIn) {
+export function pathCorners(pathsIn, W = 6) {
   const paths = pathsIn.filter(p => p.length >= 2), out = [];
   const segU = (pp, i) => { const d = G.sub(pp[i + 1], pp[i]), L = Math.hypot(...d) || 1; return [d[0] / L, d[1] / L]; };
   const cr = (u, v) => u[0] * v[1] - u[1] * v[0];
@@ -540,12 +540,24 @@ export function pathCorners(pathsIn) {
       out.push({ key: `p${pi}v${k}`, at: pp[k], a: { pi, si: k - 1, side }, b: { pi, si: k, side }, dirA: [-u1[0], -u1[1]], dirB: u2 });
     }
   });
+  // 兩條通路的端點接在一起（分兩次畫成 L 形）：內側一個轉角
+  const tolE = Math.max(1.2, W * .8), ends = pp => [[0, 0, 1], [pp.length - 1, pp.length - 2, -1]], Lj = new Set();
+  paths.forEach((pp, pi) => ends(pp).forEach(([ei, si, sg]) => paths.forEach((qq, qi) => { if (qi <= pi) return; ends(qq).forEach(([ej, sj, sh]) => {
+    if (G.dist(pp[ei], qq[ej]) >= tolE) return;
+    const us = segU(pp, si), uq = segU(qq, sj);
+    const u1 = [-us[0] * sg, -us[1] * sg], u2 = [uq[0] * sh, uq[1] * sh];   // u1：沿 pp 走向接點；u2：從接點沿 qq 離開
+    const c = cr(u1, u2); if (Math.abs(c) < 0.26) return;
+    const bis = G.add([-u1[0], -u1[1]], u2), sideOf = u => G.dot([-u[1], u[0]], bis) > 0 ? 1 : -1;
+    Lj.add(`${pi}:${ei}`); Lj.add(`${qi}:${ej}`);
+    out.push({ key: `e${pi}${ei ? "z" : "a"}${qi}${ej ? "z" : "a"}`, at: G.mul(G.add(pp[ei], qq[ej]), .5), a: { pi, si, side: sideOf(us) }, b: { pi: qi, si: sj, side: sideOf(uq) }, dirA: [-u1[0], -u1[1]], dirB: u2 });
+  }); })));
   paths.forEach((pp, ci) => {                          // 支線接到另一條通路：兩側各一個轉角
     [[0, 0], [pp.length - 1, pp.length - 2]].forEach(([end, si]) => {
-      const e = pp[end];
+      const e = pp[end]; if (Lj.has(`${ci}:${end}`)) return;
       for (let pj = 0; pj < paths.length; pj++) if (pj !== ci) for (let k = 0; k + 1 < paths[pj].length; k++) {
         const q = paths[pj]; if (G.distSeg(e, q[k], q[k + 1]) >= 1.2) continue;
-        if (G.dist(e, q[k]) < 1.2 || G.dist(e, q[k + 1]) < 1.2) continue;   // 接在端點的不算 T 字路口
+        if (G.dist(e, q[k]) < 1.2 || G.dist(e, q[k + 1]) < 1.2) continue;   // 接在轉折點的不算 T 字路口
+        if ((k === 0 && G.dist(e, q[0]) < tolE) || (k === q.length - 2 && G.dist(e, q[q.length - 1]) < tolE)) continue;
         const uc = segU(pp, si), away = end === 0 ? uc : [-uc[0], -uc[1]];
         const up = segU(q, k), np = [-up[1], up[0]], ps = G.dot(np, away) > 0 ? 1 : -1;
         for (const cs of [1, -1]) {
@@ -565,7 +577,7 @@ function layD(ctx, o, g, W, pathsIn, faces = {}) {
   // 排列順序：依通路、段、側；轉角選「面向 b 段」時，把 b 段該側移到 a 段該側之前
   const id = r => `${r.pi}:${r.si}:${r.side}`;
   let order = []; paths.forEach((pp, pi) => { for (let si = 0; si + 1 < pp.length; si++) for (const side of [1, -1]) order.push({ pi, si, side }); });
-  const corners = pathCorners(paths);
+  const corners = pathCorners(paths, W);
   corners.forEach(c => {
     const ia = order.findIndex(r => id(r) === id(c.a)), ib = order.findIndex(r => id(r) === id(c.b));
     const wantB = faces[c.key] === "b", bFirst = ib < ia;

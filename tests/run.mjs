@@ -277,6 +277,11 @@ console.log("通路轉角建物面向");
   ok("轉角改面向第 2 段：轉角戶從第 1 段移到第 2 段", x.m["0:0:-1"] > y.m["0:0:-1"] && y.m["0:1:-1"] > x.m["0:1:-1"] && x.R.res.corners.length === 1, [x.m, y.m]);
   C.layout.paths = [[[18, 0], [18, 48]], [[18, 30], [50, 30]]];
   ok("T 字路口：支線兩側各 1 個轉角", pathCorners(C.layout.paths).length === 2);
+  C.layout.paths = [[[18, 0], [18, 32]], [[18, 32], [50, 32]]];
+  const e2 = pathCorners(C.layout.paths);
+  ok("兩條通路端點相接（分開畫的 L）：1 個內角", e2.length === 1 && e2[0].a.side === -1 && e2[0].b.side === -1, e2);
+  const z = cnt({}), z2 = cnt({ [e2[0].key]: "b" });
+  ok("分開畫的 L：切換面向後轉角戶換邊", z.m["0:0:-1"] > z2.m["0:0:-1"] && z2.m["1:0:-1"] > z.m["1:0:-1"], [z.m, z2.m]);
 }
 
 // 選擇性：直接讀 PDF
