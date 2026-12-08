@@ -85,6 +85,7 @@ export function reportHtml(D, opt = {}) {
       ${row("總建坪", `<b>${ar(Rg.summary.totalFloorArea)}</b>`)}
       ${row("停車", `${esc(L.parking)}；共 ${n0(L.cars)} 車${L.legalParking != null ? `（法定 ${n0(L.legalParking)} 輛）` : ""}`)}
       ${row("建物位置", esc(L.placement) + (L.frontYard && L.frontYard.max > 0 ? `；前院 ${n2(L.frontYard.min)}～${n2(L.frontYard.max)} m` : "") + `；後側退距 ${n2(L.rearSetback)} m`)}
+      ${L.arcade ? row("騎樓", `${L.arcade.units} 戶，${ar(L.arcade.area)}；${esc(L.arcade.note)}`) : ""}
       ${L.privateRoad ? row("私設通路", `寬 ${n2(L.privateRoad.width)} m（規定 ≥ ${n2(L.privateRoad.requiredWidth)} m）、長 ${n2(L.privateRoad.length)} m${L.privateRoad.custom ? "（自訂寬度）" : ""}`) : ""}
     </tbody></table>
   </section>

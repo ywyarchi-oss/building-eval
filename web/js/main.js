@@ -271,6 +271,8 @@ function drawPlan() {
       if (u.indoor && u.yardPoly) s += pg(u.yardPoly, `fill="color-mix(in srgb,var(--grn) 9%,transparent)" stroke="none"`);
       if (!u.indoor) { s += pg(u.park, `fill="color-mix(in srgb,var(--ink) 4%,transparent)" stroke="none"`); u.stalls.forEach(q => s += pg(q, `fill="color-mix(in srgb,var(--ink) 8%,transparent)" stroke="var(--ink)" stroke-width="${sw}" stroke-dasharray="${px * 4} ${px * 3}"`)); }
       s += pg(u.bld, `fill="color-mix(in srgb,var(--blu) 22%,transparent)" stroke="var(--blu)" stroke-width="${sw * 1.4}"`);
+      // 騎樓：二樓以上蓋到建築線（虛線框），一樓開放
+      if (u.arc) s += pg(u.arc, `fill="color-mix(in srgb,var(--blu) 10%,transparent)" stroke="var(--blu)" stroke-width="${sw * 1.2}" stroke-dasharray="${px * 5} ${px * 3}"`);
       if (u.indoor) s += pg(u.park, `fill="color-mix(in srgb,var(--bg) 65%,transparent)" stroke="var(--ink)" stroke-width="${sw}" stroke-dasharray="${px * 4} ${px * 3}"`);
       const c = G.centroid(u.bld);
       s += `<text x="${c[0].toFixed(2)}" y="${(c[1] + fs * .35).toFixed(2)}" font-size="${fs * 1.1}" font-weight="700" text-anchor="middle" fill="var(--blu)">${i + 1}</text>`;
@@ -588,6 +590,8 @@ function tabLay() {
     <div data-live="layMsg"></div>
     <div class="row"><label>配置方式</label><div class="seg">${Object.entries(PLAN).map(([k, t]) => { const on = L.plan === k || (k === "A" && ["B", "D"].includes(L.plan) && !!+L.alsoA); return `<button aria-pressed="${on}" data-act="plan-pick" data-v="${k}">${on && k !== "auto" ? "✓ " : ""}${t}</button>`; }).join("")}</div><span></span></div>
     <p class="note" style="margin:-4px 0 10px">可複選：「內通路」或「手畫通路」可再加選「沿建築線」，通路兩側排完後，建築線上剩下的段再沿建築線補排。${L.plan === "auto" && res.alsoA ? `目前自動選到：<b>${planName(res.plan, true)}</b>。` : ""}</p>
+    ${R && ((R.roads || []).some(r => r.arcade > 0) || (C.bl.mode === "draw" && (C.bl.lines || []).some(l => +l.sb > 0) && (S.counties[C.site.county] || {}).arcade)) && !(R.planSetback) ? `<div class="row"><label>臨路退縮</label><div class="seg"><button aria-pressed="${L.arcadeType !== "arcade"}" data-act="set" data-f="layout.arcadeType" data-v="walk">無遮簷人行道</button><button aria-pressed="${L.arcadeType === "arcade"}" data-act="set" data-f="layout.arcadeType" data-v="arcade">騎樓</button></div><span></span></div>
+    <p class="note" style="margin:-4px 0 10px">${L.arcadeType === "arcade" ? `騎樓：一樓前段為騎樓、後面直接是建物，<b>只能室內車位</b>；二樓以上蓋到建築線（圖上虛線框）。騎樓計入建築面積，二樓以上計入樓地板與容積，一樓法定騎樓不計容積。${R.arcadeParkNote ? `<br><span class="mid">已選的戶外車位方式不適用，改用一樓室內車位。</span>` : ""}` : "無遮簷人行道：退縮帶留空，建物從退縮線後面開始。"}</p>` : ""}
     ${L.plan === "D" ? `<div class="pop"><b>手畫私設通路</b>：依序點通路中心線（起點在建築線上，或接在另一條通路上），可轉折、可畫多條。
       <div class="seg" style="margin-top:8px"><button aria-pressed="${A.mode === "path"}" data-act="path-new">新增一條通路</button><button data-act="path-done" ${A.mode === "path" && A.cur && A.cur.length >= 2 ? "" : "disabled"}>完成這條</button><button data-act="path-undo">取消上一點</button><button class="warn" data-act="path-clear">清除通路</button></div>
       <table style="margin-top:6px"><tbody>${(L.paths || []).map((pp, i) => { const pi = (R && R.pathInfo || [])[i] || {}; const n = pathNormal(pp), up = arrowOf(n), dn = arrowOf([-n[0], -n[1]]);
@@ -630,7 +634,7 @@ LIVE.layMsg = () => {
   if (!U.length) return `<p class="msg bad">排不下：每戶需深 ${f2(+L.foot / +L.w + Math.max(S.stall.l, (L.anchor || "rear") === "rear" ? +(L.yardMin ?? 2) : 0) + +L.rear)} m 以上（前院＋建物＋後側退距）。可縮小每戶面積、改一樓室內停車，或調整建築線／通路。</p>`;
   const ind = U[0].indoor, left = +L.foot - U[0].cars * S.stall.w * S.stall.l;
   return `<p class="msg ${res.mode === "two" ? "" : "mid"}">排出 <b>${U.length} 戶</b>（${planName(res.plan, res.alsoA)}${res.nLine ? `，其中沿建築線 ${res.nLine} 戶` : ""}），${PARK[res.mode] ? PARK[res.mode].label : ""}，${(L.anchor || "rear") === "rear" ? `建物從後側地界（退 ${f2(L.rear)} m）往通路生成，前院深 <b>${f2(Math.min(...U.map(u => u.yard)))}～${f2(Math.max(...U.map(u => u.yard)))} m</b>` : `每戶深 ${f2(U[0].d)} m`}，建物深 ${f2(+L.foot / +L.w)} m。
-    <br>總建坪 <b>${f2(ping(R.floorTotal))} 坪</b>（${f2(R.floorTotal)} m²）＝ 每戶 ${f2(ping(R.floorTotal / U.length))} 坪 × ${U.length} 戶（建築面積 ${f2(+L.foot)} m²${+L.balcony ? `＋陽臺 ${f2(+L.balcony)} m²` : ""} × ${L.floors} 層）。
+    <br>總建坪 <b>${f2(ping(R.floorTotal))} 坪</b>（${f2(R.floorTotal)} m²）＝ 每戶 ${f2(ping(R.floorTotal / U.length))} 坪 × ${U.length} 戶（建築面積 ${f2(+L.foot)} m²${+L.balcony ? `＋陽臺 ${f2(+L.balcony)} m²` : ""} × ${L.floors} 層）。${R.arcA ? `<br>其中 <b>${U.filter(u => u.arc).length} 戶有騎樓</b>，騎樓 ${f2(R.arcA)} m²：計入建築面積，二樓以上計入樓地板（已含在總建坪內）。` : ""}
     ${res.extra - (res.nLine || 0) > 0 ? `<br>其中 <b>${res.extra - (res.nLine || 0)} 戶</b>沿其他建築線排列（主要臨路以外）。` : ""}
     ${res.nA != null && res.nB != null ? `<br>同條件下：沿建築線 ${res.nA} 戶、內通路 ${res.nB} 戶。` : ""}
     ${R.W ? `<br>私設通路寬 ${R.W} m、長 ${f2(R.L)} m${R.pathArea ? `，約 ${areaTxt(R.pathArea)}` : ""}。` : ""}

@@ -90,7 +90,8 @@ export function compute(C, S, over = {}) {
       const z = l.type === "road" ? "road" : "setback";
       // 建築線往基地內退縮（土管要點或騎樓／無遮簷人行道）：手動輸入，未輸入時套用土管要點
       const lsb = l.sb == null || l.sb === "" ? (sbRule ? sbRule.m : 0) : +l.sb || 0;
-      if (lsb > 0) P.segs.forEach(g2 => zones.push({ type: "setback", poly: [g2.at(0, 0), g2.at(g2.len, 0), g2.at(g2.len, lsb), g2.at(0, lsb)], label: `退縮 ${lsb} m`, m: lsb }));
+      const lArc = lsb > 0 && !sbRule && urban && lay.arcadeType === "arcade" && !!(S.counties[C.site.county] || {}).arcade;
+      if (lsb > 0) P.segs.forEach(g2 => zones.push({ type: "setback", poly: [g2.at(0, 0), g2.at(g2.len, 0), g2.at(g2.len, lsb), g2.at(0, lsb)], label: `${lArc ? "騎樓" : "退縮"} ${lsb} m`, m: lsb, arcade: lArc }));
       // 道路兩側各畫一條建築線（道路側互相面對）時，外側區域只到對面那條線為止
       const opp = R.linePairs.filter(pr => pr.includes(k)).map(pr => Ps[pr[0] === k ? pr[1] : pr[0]].main);
       P.zones.forEach(q => { let o = q; opp.forEach(f => { if (o.length > 2) o = G.clip(o, p => -f.loc(p)[1]); }); if (o.length > 2) zones.push({ type: z, poly: o, label: `建築線 ${k + 1}` }); });
@@ -99,7 +100,7 @@ export function compute(C, S, over = {}) {
         const multi = P.frames.length > 1, segs = P.segs.slice(f.run[0], f.run[1] + 1);
         // 手畫建築線是否貼著主基地（只貼著通路地時，主基地視為袋地，經通路地連接）
         let onB = 0; segs.forEach(g2 => { for (let j = 0; j < 40; j++) { const q = g2.at(g2.len * (j + .5) / 40, 0); if (buildR.inside(G.add(q, G.mul(g2.n, .3)))) onB += g2.len / 40; } });
-        bls.push({ key: multi ? `L${k}-${r + 1}` : `L${k}`, f, sb: 0, t0: lsb, setback: lsb, frontage: f.frontage, onBuild: onB >= 2 || !access.length, drawn: true, idx: k, segs,
+        bls.push({ key: multi ? `L${k}-${r + 1}` : `L${k}`, f, sb: 0, t0: lsb, setback: lsb, arcade: lArc ? lsb : 0, frontage: f.frontage, onBuild: onB >= 2 || !access.length, drawn: true, idx: k, segs,
           pts: [segs[0].e0, ...segs.map(g => g.e1)],
           label: `建築線 ${k + 1}${multi ? `（第 ${f.run[0] + 1}${f.run[1] > f.run[0] ? `～${f.run[1] + 1}` : ""} 段）` : P.segs.length > 1 ? `（${P.segs.length} 段合成）` : ""}` });
       });
@@ -112,20 +113,22 @@ export function compute(C, S, over = {}) {
       const manual = !(rd.setback == null || rd.setback === ""), arcM = urban && !sbRule ? arcadeDepth(C, S, rd) : 0;
       const back = manual ? +rd.setback || 0 : sbRule ? sbRule.m : arcM;
       const why = manual ? "手動輸入" : sbRule ? "土管要點" : arcM ? "騎樓／無遮簷人行道" : "";
-      const zl = !manual && !sbRule && arcM ? `無遮簷人行道 ${arcM} m` : `退縮建築 ${back} m`;
+      // 騎樓（2026-12-08）：須設騎樓的道路、使用者選「騎樓」時，二樓以上蓋到建築線，一樓為騎樓
+      const isArc = !sbRule && arcM > 0 && back > 0 && lay.arcadeType === "arcade";
+      const zl = isArc ? `騎樓 ${back} m` : !manual && !sbRule && arcM ? `無遮簷人行道 ${arcM} m` : `退縮建築 ${back} m`;
       R.roads.push({ ...rd, ...sbInfo, setback: back, setbackAuto: !manual, setbackWhy: why, arcade: arcM, frontage: es.reduce((s, e) => s + e.len, 0), edges: es.map(e => e.key) });
       es.forEach(e => {
         const f = G.lineFrame(e.a, e.b, e.n);
         const sb = sbInfo.sb;
         if (sb > 0) zones.push({ type: "road", poly: [f.at(0, -300), f.at(f.len, -300), f.at(f.len, sb), f.at(0, sb)], label: "道路退讓" });
-        if (back > 0) zones.push({ type: "setback", poly: [f.at(0, sb), f.at(f.len, sb), f.at(f.len, sb + back), f.at(0, sb + back)], label: zl, m: back });
+        if (back > 0) zones.push({ type: "setback", poly: [f.at(0, sb), f.at(f.len, sb), f.at(f.len, sb + back), f.at(0, sb + back)], label: zl, m: back, arcade: isArc });
       });
       // 同一條道路上、首尾相接且共線的地界邊（例：兩筆地號接在一起的臨路邊）合成一條建築線，排戶時可跨地號連續排（2026-12-08）
       const sb = sbInfo.sb;
       for (const ch of collinearChains(es)) {
         const a0 = ch[0].a, b0 = ch[ch.length - 1].b, main = ch.reduce((x, y) => (y.len > x.len ? y : x));
         const f = G.lineFrame(a0, b0, ch[0].n), len = ch.reduce((t, e) => t + e.len, 0);
-        bls.push({ key: main.key, keys: ch.map(e => e.key), f, sb, t0: sb + back, frontage: len, onBuild: ch.some(e => e.onBuild), road: k, label: rd.label, width: +rd.width || 0 });
+        bls.push({ key: main.key, keys: ch.map(e => e.key), f, sb, t0: sb + back, arcade: isArc ? back : 0, frontage: len, onBuild: ch.some(e => e.onBuild), road: k, label: rd.label, width: +rd.width || 0 });
       }
     });
   }
@@ -178,7 +181,7 @@ export function compute(C, S, over = {}) {
       const pick = r2.units.length > r1.units.length ? { ...r2, nLine: line.length, lineFirst: true } : r1;
       return { plan: "D", alsoA, ...pick };
     }
-    const A = plan === "B" ? null : more(layA(ctx, main.f, o, g, main.t0));
+    const A = plan === "B" ? null : more(layA(ctx, main.f, o, g, main.t0, main.arcade));
     const B0 = plan === "A" ? null : layB(ctx, main, o, g, W);
     const B = B0 && more(B0, B0.road ? [B0.road.poly] : []);
     // 內通路＋沿建築線：通路位置會影響建築線上剩下的長度，取幾個候選位置（含靠兩端）重算，留戶數最多者
@@ -195,7 +198,16 @@ export function compute(C, S, over = {}) {
     const X = BA(), best = [{ plan: "A", ...A }, { plan: "B", ...B }, ...(X ? [{ plan: "B", alsoA: true, ...X }] : [])].reduce((p, q) => q.units.length > p.units.length ? q : p);
     return { ...best, nA: A.units.length, nB: B.units.length, nBA: X ? X.units.length : 0 };
   };
+  R.hasArcade = bls.some(b => b.arcade > 0);
   const pickMode = (W, w) => {
+    // 騎樓：一樓騎樓後面直接是建物，只能室內車位
+    if (R.hasArcade) {
+      const ks = ["in2", "in1"].includes(lay.park) ? [lay.park] : ["in2", "in1"];
+      if (!["in2", "in1", "auto"].includes(lay.park)) R.arcadeParkNote = true;
+      let best = null;
+      for (const k of ks) { const r = run(k, W, w); if (r && r.units.length >= 2) return { mode: k, ...r }; if (r && (!best || r.units.length > best.units.length)) best = { mode: k, ...r }; }
+      return best || { mode: ks[0], units: [], plan: lay.plan };
+    }
     if (lay.park !== "auto") { const r = run(lay.park, W, w); return r ? { mode: lay.park, ...r } : { mode: lay.park, units: [], bad: true, plan: lay.plan }; }
     let best = null;
     for (const k of S.parkingAutoOrder) { const r = run(k, W, w); if (r && r.units.length >= 2) return { mode: k, ...r }; if (r && (!best || r.units.length > best.units.length)) best = { mode: k, ...r }; }
@@ -257,10 +269,12 @@ export function compute(C, S, over = {}) {
   const bal = +lay.balcony || 0;
   const balEx = Math.min(bal, Math.max(S.balcony.ratio * foot, S.balcony.min));
   const inA = R.units.reduce((s, u) => s + (u.indoor ? u.cars * stall.w * stall.l : 0), 0);
-  R.n = n; R.bldA = n * foot;
-  R.floorTotal = n * (foot + bal) * floors;                                  // 營造用總樓地板（含陽臺）
+  // 騎樓：騎樓計入建築面積；二樓以上騎樓上方計入樓地板與容積，一樓法定騎樓不計容積（技術規則第 162 條）
+  const arcA = R.units.reduce((s, u) => s + (u.arcA || 0), 0), arcUp = arcA * Math.max(0, floors - 1);
+  R.n = n; R.bldA = n * foot + arcA; R.arcA = arcA;
+  R.floorTotal = n * (foot + bal) * floors + arcUp;                          // 營造用總樓地板（含陽臺、騎樓上方）
   R.inA = inA;
-  R.farFloor = n * (foot + (bal - balEx)) * floors - (S.indoorParkingExemptFar ? inA : 0);
+  R.farFloor = n * (foot + (bal - balEx)) * floors + arcUp - (S.indoorParkingExemptFar ? inA : 0);
   R.cars = R.units.reduce((s, u) => s + u.cars, 0);
   const bc = (+C.site.bc || 0) / 100, far = (+C.site.far || 0) / 100, bonus = (+C.site.bonus || 0) / 100;
   R.coverMax = R.base * bc; R.farBase = R.base * far; R.farMax = R.farBase * (1 + bonus);
@@ -526,14 +540,16 @@ function collinearChains(es) {
   return out;
 }
 // 方案 A：沿建築線排列
-function layA(ctx, f, o, g, t0) {
-  const b = +o.foot / +o.w, out = [];
+function layA(ctx, f, o, g, t0, arc = 0) {
+  const b = +o.foot / +o.w, out = [], cx = arc ? { ...ctx, anchor: "front" } : ctx;
   for (let s = 0; s + +o.w <= f.len + 1e-6;) {
-    const u = makeUnit((x, y) => f.at(s + x, t0 + y), g, +o.w, b, ctx.stall, ctx.rear, ctx);
-    if (unitOK(ctx, u, out.map(v => v.c))) { out.push(u); s += +o.w; } else s += 0.1;
+    const P = (x, y) => f.at(s + x, t0 + y), u = makeUnit(P, g, +o.w, b, ctx.stall, ctx.rear, cx);
+    if (unitOK(ctx, u, out.map(v => v.c))) { if (arc) addArcade(u, P, +o.w, arc); out.push(u); s += +o.w; } else s += 0.1;
   }
   return { units: out };
 }
+// 騎樓戶：建物前方的騎樓（一樓開放、二樓以上蓋到建築線）
+function addArcade(u, P, w, d) { u.arc = [P(0, -d), P(w, -d), P(w, 0), P(0, 0)]; u.arcA = w * d; }
 // 沿其他建築線補排：已排的戶與通路都當成障礙（建物從後側往前生成時，射線也會碰到它們）
 function fillOthers(ctx, lines, o, g, placed, blocks) {
   const b = +o.foot / +o.w, w = +o.w, out = [];
@@ -542,8 +558,8 @@ function fillOthers(ctx, lines, o, g, placed, blocks) {
     const f = bl.f;
     for (let s = 0; s + w <= f.len + 1e-6;) {
       const obst = [...placed, ...out].map(v => v.c), segs = [...obst, ...blocks].flatMap(edges);
-      const u = makeUnit((x, y) => f.at(s + x, bl.t0 + y), g, w, b, ctx.stall, ctx.rear, ctx, segs);
-      if (unitOK(ctx, u, [...obst, ...blocks.map(q => G.shrink(q))]) && !(u.back && [...obst].some(q => G.overlap(G.shrink(u.back), q)))) { u.line = bl.label; u.blKey = bl.key; out.push(u); s += w; } else s += 0.1;
+      const P = (x, y) => f.at(s + x, bl.t0 + y), u = makeUnit(P, g, w, b, ctx.stall, ctx.rear, bl.arcade ? { ...ctx, anchor: "front" } : ctx, segs);
+      if (unitOK(ctx, u, [...obst, ...blocks.map(q => G.shrink(q))]) && !(u.back && [...obst].some(q => G.overlap(G.shrink(u.back), q)))) { if (bl.arcade) addArcade(u, P, w, bl.arcade); u.line = bl.label; u.blKey = bl.key; out.push(u); s += w; } else s += 0.1;
     }
   }
   return out;
@@ -777,7 +793,7 @@ function arcadeCheck(C, S, R) {
   const need = (R.roads || []).filter(r => r.arcade > 0 || arcadeDepth(C, S, r) > 0);
   if (!need.length) { const wmax = Math.max(...roads.map(r => +r.planWidth || +r.width || 0)); return { law: `面臨 ${a.roadMin} m 以上計畫道路須設`, design: `計畫道路 ${wmax} m，免設`, ok: true, src: c.src }; }
   const ok = need.every(r => (+r.setback || 0) >= a.depth - 1e-9);
-  return { law: `${zone}面臨 ${need.map(r => `${r.label}（${+r.planWidth || +r.width} m）`).join("、")} 計畫道路：應設騎樓或無遮簷人行道 ${a.depth} m`, design: need.map(r => `${r.label}：退縮 ${(+r.setback || 0).toFixed(2)} m${r.setbackAuto ? "（自動）" : ""}`).join("；"), ok, src: c.src };
+  return { law: `${zone}面臨 ${need.map(r => `${r.label}（${+r.planWidth || +r.width} m）`).join("、")} 計畫道路：應設騎樓或無遮簷人行道 ${a.depth} m`, design: need.map(r => `${r.label}：${C.layout.arcadeType === "arcade" ? "騎樓" : "無遮簷人行道"} ${(+r.setback || 0).toFixed(2)} m${r.setbackAuto ? "（自動）" : ""}`).join("；"), ok, src: c.src };
 }
 
 // ---------- 財務（萬元） ----------

@@ -341,6 +341,10 @@ console.log("騎樓／無遮簷人行道退縮");
   C.bl = { mode: "draw", lines: [{ pts: [[0, 0], [40, 0]], flip: false, type: "setback", sb: 3.75 }] };
   const rd = compute(C, S);
   ok("手畫建築線填退縮 3.75 m：戶從線往內 3.75 m 起排，騎樓檢討符合", Math.abs(minY(rd) - 3.75) < 1e-6 && rd.checks.find(c => c.item.startsWith("騎樓")).ok === true);
+  C.bl = { mode: "auto", lines: [] }; C.roads[0].setback = null;
+  const w0 = compute(C, S); C.layout.arcadeType = "arcade"; const a1 = compute(C, S);
+  ok("騎樓：二樓以上蓋到建築線、只能室內車位；騎樓計入建築面積與樓地板", a1.units.every(u => u.arc && u.indoor) && a1.arcA > 0 && Math.abs(a1.bldA - (a1.n * 40 + a1.arcA)) < 1e-6 && Math.abs(a1.floorTotal - a1.n * 40 * +C.layout.floors - a1.arcA * (+C.layout.floors - 1)) < 1e-6 && a1.zones.some(z => z.label === "騎樓 3.75 m") && !w0.units.some(u => u.arc), [w0.n, a1.n, a1.res.mode]);
+  C.layout.arcadeType = "walk";
 }
 
 // 選擇性：直接讀 PDF
