@@ -322,6 +322,10 @@ console.log("手畫通路超出基地自動截掉");
   Object.assign(C.layout, { plan: "D", anchor: "front", park: "two", w: 5, floors: 3, paths: [[[20, 0], [20, 38]]] });
   const R = compute(C, S);
   ok("通路畫到基地外 8 m：截到地界，長度 30 m、超出 8 m", Math.abs(R.pathInfo[0].len - 30) < .05 && Math.abs(R.res.trim[0] - 8) < .05 && R.res.paths[0][1][1] <= 30 + 1e-6, `${R.pathInfo[0].len} ${R.res.trim[0]}`);
+  C.parcels[0].poly = [[0, 0], [40, 0], [40, 40], [0, 30]];   // 上緣斜的：x=20 處 y=35，通路兩側 x=17、23 處 y=34.25、35.75
+  Object.assign(C.layout, { pw: 6, paths: [[[20, 0], [20, 50]]] });
+  const R2 = compute(C, S);
+  ok("斜交地界：通路延伸到較遠一側碰到地界（35.75 m），不留三角缺口", Math.abs(R2.pathInfo[0].len - 35.75) < .05, R2.pathInfo[0].len);
 }
 
 console.log("騎樓／無遮簷人行道退縮");

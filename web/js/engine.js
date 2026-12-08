@@ -661,7 +661,7 @@ export function pathCorners(pathsIn, W = 6) {
   });
   return out;
 }
-// 手畫通路截到基地內：沿中心線取樣，最後一個在基地內的位置之後截掉（只截尾端超出的部分）
+// 手畫通路截到基地內：沿通路取樣，最後一個「通路還有一部分在基地內」的位置之後截掉（只截尾端超出的部分）
 export function trimPaths(paths, region, W) {
   const cut = [];
   const out = paths.map(pp => {
@@ -669,7 +669,8 @@ export function trimPaths(paths, region, W) {
     const segs = pp.slice(1).map((b, i) => { const a = pp[i], L = G.dist(a, b); return { a, b, L, u: L ? G.mul(G.sub(b, a), 1 / L) : [1, 0] }; });
     const total = segs.reduce((t, q) => t + q.L, 0);
     const at = d => { let r = d; for (let i = 0; i < segs.length; i++) { const q = segs[i]; if (r <= q.L || i === segs.length - 1) return { p: G.add(q.a, G.mul(q.u, Math.min(r, q.L))), u: q.u, i }; r -= q.L; } };
-    const ok = d => region.inside(at(d).p);   // 以中心線為準；通路寬度超出地界的斜角，畫面與面積都會裁到基地內
+    // 通路是矩形：截到「通路兩側與中心線都離開基地」的位置，斜交地界時通路會補滿到地界；超出地界的部分畫面與面積都裁到基地內
+    const ok = d => { const { p, u } = at(d), n = [-u[1], u[0]], h = W / 2; return region.inside(p) || region.inside(G.add(p, G.mul(n, h))) || region.inside(G.sub(p, G.mul(n, h))); };
     let last = -1; for (let d = 0; d <= total + 1e-9; d += .2) if (ok(Math.min(d, total))) last = Math.min(d, total);
     if (last < 0 || total - last < .05) { cut.push(0); return pp; }
     let lo = last, hi = Math.min(total, last + .2);
