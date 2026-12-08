@@ -289,7 +289,7 @@ function bindPlan() {
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pts.size === 2) { hideLoupe(); const t = two(); g = { kind: "pinch", vb: A.vb.slice(), ...t, c: toM(t.cx, t.cy) }; return; }
     if (pts.size > 2) return;
-    g = { kind: "one", x: e.clientX, y: e.clientY, vb: A.vb.slice(), moved: false, touch: e.pointerType !== "mouse" };
+    g = { kind: "one", x: e.clientX, y: e.clientY, vb: A.vb.slice(), moved: false, touch: e.pointerType !== "mouse", t0: performance.now(), pan: false };
     // 觸控畫圖：按住先顯示放大鏡與吸附點，放開才下點
     if (g.touch && drawing()) showLoupe(toM(e.clientX, e.clientY), true, e);
   });
@@ -307,7 +307,11 @@ function bindPlan() {
     }
     if (g.kind !== "one") return;
     const dx = e.clientX - g.x, dy = e.clientY - g.y;
-    if (g.touch && drawing()) { showLoupe(toM(e.clientX, e.clientY), true, e); return; }   // 觸控畫圖時單指不平移
+    // 觸控畫圖：按下後立刻快速滑動＝想移動地圖（不下點）；按住停一下再移動＝用放大鏡對位置
+    if (g.touch && drawing() && !g.pan) {
+      if (performance.now() - g.t0 < 220 && Math.hypot(dx, dy) > 14) { g.pan = true; hideLoupe(); }
+      else { showLoupe(toM(e.clientX, e.clientY), true, e); return; }
+    }
     if (!g.moved && Math.hypot(dx, dy) < 6) return;
     g.moved = true;
     A.vb = [g.vb[0] - dx * k, g.vb[1] - dy * k, A.vb[2], A.vb[3]];
@@ -320,7 +324,7 @@ function bindPlan() {
     if (g.kind === "done") { if (!pts.size) g = null; return; }
     const d = g; g = null; hideLoupe();
     if (e.type === "pointercancel") { drawPlan(); return; }
-    if (d.moved) { drawPlan(); return; }
+    if (d.moved || d.pan) { drawPlan(); return; }
     const p = toM(e.clientX, e.clientY); if (p) planClick(p, d.touch);
   };
   svg.addEventListener("pointerup", up); svg.addEventListener("pointercancel", up);
@@ -941,6 +945,28 @@ document.addEventListener("change", e => {
   const f = t.dataset.f; if (!f || !A.C) return;
   applyField(t, f); changed(true);
 });
+// 手機：拉桿只有「橫向拖曳」才改數值；上下滑動頁面時手指碰到拉桿不會改到
+(() => {
+  let gd = null;
+  const isRange = t => t instanceof HTMLInputElement && t.type === "range";
+  document.addEventListener("pointerdown", e => {
+    if (e.pointerType === "mouse" || !isRange(e.target)) return;
+    gd = { t: e.target, x: e.clientX, y: e.clientY, v: e.target.value, ok: false, id: e.pointerId, done: false };
+  }, true);
+  document.addEventListener("pointermove", e => {
+    if (!gd || gd.ok || gd.done || e.pointerId !== gd.id) return;
+    const dx = Math.abs(e.clientX - gd.x), dy = Math.abs(e.clientY - gd.y);
+    if (dx > 10 && dx > dy * 1.5) gd.ok = true;
+  }, true);
+  const end = e => {
+    if (!gd || e.pointerId !== gd.id || gd.done) return;
+    const g = gd; g.done = true; if (!g.ok) g.t.value = g.v;
+    setTimeout(() => { if (gd === g) gd = null; }, 400);
+  };
+  document.addEventListener("pointerup", end, true); document.addEventListener("pointercancel", end, true);
+  const block = e => { if (gd && e.target === gd.t && !gd.ok) { e.stopImmediatePropagation(); gd.t.value = gd.v; } };
+  document.addEventListener("input", block, true); document.addEventListener("change", block, true);
+})();
 document.addEventListener("input", e => {
   const t = e.target; if (t.type !== "range" || !t.dataset.f || !A.C) return;
   applyField(t, t.dataset.f); changed(false);

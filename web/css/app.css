@@ -23,7 +23,7 @@ button.warn{color:var(--ng)}
 button[aria-pressed=true]{background:var(--acc-soft);color:var(--acc);border-color:var(--acc);font-weight:700}
 button:disabled{opacity:.45;cursor:default}
 input,select,textarea{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:7px 9px;min-height:38px;width:100%;font-size:16px}
-input[type=range]{padding:0;border:0;min-height:30px;accent-color:var(--blu)}
+input[type=range]{padding:0;border:0;min-height:30px;accent-color:var(--blu);touch-action:pan-y}
 input[type=checkbox],input[type=radio]{width:auto;min-height:auto;accent-color:var(--blu)}
 label{font-size:13px;color:var(--mute);display:block;margin-bottom:3px}
 .top{display:flex;align-items:center;gap:12px;padding:10px max(3vw,14px);border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:20;flex-wrap:wrap}
