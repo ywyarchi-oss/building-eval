@@ -10,6 +10,7 @@ import { DEFAULT_SETTINGS } from "../web/js/settings.js";
 import { pick, roadOf } from "../web/js/market.js";
 import { parseCsv } from "../scripts/lib.mjs";
 import { buildExport, standaloneSvg, SCHEMA } from "../web/js/export.js";
+import { reportHtml } from "../web/js/report.js";
 import { PLAN_AREAS, findPlan, planParkingCount } from "../web/js/zoning.js";
 
 const DIR = path.dirname(new URL(import.meta.url).pathname);
@@ -176,6 +177,8 @@ console.log("匯出評估資料（JSON）");
   ok("道路資料", J.roads.length === 1 && J.roads[0].type === "計畫道路" && near(J.roads[0].frontage, 40.52, .05));
   ok("配置圖 SVG 不含 CSS 變數", /^<svg xmlns=/.test(J.images.planSvg) && !/var\(--|color-mix|id="plan"/.test(J.images.planSvg) && /rgba\(255,180,0,0\.70\)/.test(J.images.planSvg) && /width="1600" height="800"/.test(J.images.planSvg), J.images.planSvg);
   ok("結論欄保留空白", J.conclusion === null && J.disclaimer.length > 0);
+  const H = reportHtml(X, { url: "https://example.test/" });
+  ok("評估報告：各段落都有、含配置圖與計算式", ["評估摘要", "配置示意圖", "基地資料", "臨路與建築線", "配置", "法規檢討", "財務試算", "周邊行情", "總建坪", "花壇鄉溪南街1號"].every(k => H.includes(k)) && H.includes("<svg") && /坪 × [\d.]+ 萬／坪 ＝/.test(H) && !/undefined|NaN/.test(H), H.match(/undefined|NaN/));
 }
 
 console.log("沿全部建築線排戶（和中段 131、130-13）");

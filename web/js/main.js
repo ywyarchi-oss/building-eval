@@ -8,6 +8,7 @@ import { findParcel, findZone, findAdmin, MANUAL_LINKS } from "./lookup.js";
 import { pick as pickMarket, COUNTY_CODE, rocText } from "./market.js";
 import { drawAerial, LAYERS } from "./aerial.js";
 import { buildExport, standaloneSvg } from "./export.js";
+import { reportHtml, REPORT_CSS } from "./report.js";
 import { PLAN_AREAS, findPlan, pickRule } from "./zoning.js";
 
 const PDFJS = new URL("vendor/pdfjs/", document.baseURI).href;   // 相對於網頁，而不是這支程式
@@ -47,7 +48,7 @@ function renderTop() {
     <h1 class="${inCase ? "desk" : ""}">建築初期評估</h1>
     <div class="case">${inCase ? `<input id="caseName" aria-label="案件名稱" value="${esc(A.C.name)}">` : ""}</div>
     <div class="desk topbtns">
-      ${inCase ? `<button class="pri" data-act="export-json" title="產出交給簡報系統的評估資料">匯出評估資料（JSON）</button>` : ""}
+      ${inCase ? `<button class="pri" data-act="report" title="產出可閱讀的評估報告，可列印或存成 PDF">評估報告（PDF）</button><button data-act="export-json" title="產出交給簡報系統的評估資料">匯出 JSON</button>` : ""}
       <button data-act="go-list">案件列表</button>
       <button data-act="go-laws">法規通知${unread ? `<span class="badge">${unread}</span>` : ""}</button>
       <button data-act="go-settings">設定</button>
@@ -59,7 +60,7 @@ function openMenu() {
   closeMenu();
   const d = document.createElement("div"); d.className = "sheet-wrap"; d.id = "menu";
   d.innerHTML = `<div class="sheet" role="dialog" aria-label="選單">
-    ${inCase ? `<button class="pri" data-act="export-json">匯出評估資料（JSON）</button>` : ""}
+    ${inCase ? `<button class="pri" data-act="report">評估報告（PDF）</button><button data-act="export-json">匯出評估資料（JSON）</button>` : ""}
     <button data-act="go-list">案件列表</button>
     <button data-act="go-laws">法規通知${unread ? `<span class="badge">${unread}</span>` : ""}</button>
     <button data-act="go-settings">設定</button>
@@ -708,6 +709,50 @@ function tabMkt() {
       <p class="note">591 等民間網站不自動抓取，開價請在這裡手動輸入。</p></div>`;
 }
 // ---------- 匯出評估資料（給簡報系統） ----------
+// 匯出資料（JSON 與報告共用）：載入行情、擷取配置圖
+async function gatherExport() {
+  const C = A.C, R = A.R; if (!C || !R) return null;
+  const code = COUNTY_CODE[C.site.county];
+  if (code && !(code in A.mk)) {
+    try { const r = await fetch(`data/plvr/${code}.json`, { cache: "no-cache" }); A.mk[code] = r.ok ? await r.json() : null; } catch { A.mk[code] = null; }
+  }
+  let planSvg = null;
+  const svg = $("plan");
+  if (svg && C.parcels.length) {
+    const keep = { vb: A.vb, mode: A.mode };
+    A.vb = fitBox(); A.mode = "print"; drawPlan();   // print：不畫轉角標記等操作用元件
+    try { planSvg = standaloneSvg(svg); } catch { planSvg = null; }
+    A.vb = keep.vb; A.mode = keep.mode; drawPlan();
+  }
+  try { return buildExport(C, R, S, { marketData: code ? A.mk[code] : null, planSvg, url: location.href.split("#")[0].split("?")[0] }); }
+  catch (err) { console.error(err); return null; }
+}
+// ---------- 評估報告（A4，列印或存成 PDF） ----------
+async function openReport() {
+  const C = A.C; if (!C || !A.R) return;
+  if (!A.R.ok) { toast("請先完成基地與建築線，才能產出報告"); return; }
+  toast("報告產生中…");
+  const D = await gatherExport();
+  if (!D) { toast("報告產生失敗：資料不完整，請先完成基地與配置"); return; }
+  // 報告中的配置圖：不要固定寬高，隨版面縮放
+  if (D.images && D.images.planSvg) D.images.planSvg = D.images.planSvg.replace(/\swidth="\d+"\sheight="\d+"/, "");
+  if (!$("reportCss")) { const st = document.createElement("style"); st.id = "reportCss"; st.textContent = REPORT_CSS; document.head.appendChild(st); }
+  let box = $("report");
+  if (!box) { box = document.createElement("div"); box.id = "report"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", "評估報告"); document.body.appendChild(box); }
+  const d = new Date(), ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
+  box.dataset.title = `評估報告_${String(C.name || "未命名").replace(/[\\/:*?"<>|]/g, "_")}_${ymd}`;
+  box.innerHTML = `<div class="rp-bar"><button class="pri" data-act="report-print">列印／存成 PDF</button><button data-act="report-close">關閉</button><span>列印視窗的「目的地」選「另存為 PDF」即可存檔</span></div>${reportHtml(D, { url: D.app.url })}`;
+  box.hidden = false; box.scrollTop = 0; document.body.classList.add("rp-open");
+}
+function printReport() {
+  const box = $("report"); if (!box) return;
+  const t = document.title; document.title = box.dataset.title || t;   // 存 PDF 時的預設檔名
+  document.body.classList.add("printing");
+  const done = () => { document.body.classList.remove("printing"); document.title = t; window.removeEventListener("afterprint", done); };
+  window.addEventListener("afterprint", done);
+  try { window.print(); } catch (e) { toast("這個視窗不能列印，請在正式網站使用"); }
+  setTimeout(done, 60000);
+}
 async function exportJson() {
   const C = A.C, R = A.R; if (!C || !R) return;
   const code = COUNTY_CODE[C.site.county];
@@ -896,6 +941,9 @@ document.addEventListener("click", async e => {
     case "del": if (confirmDel(b)) { store.remove(b.dataset.id); renderList(); } return;
     case "export": { const blob = new Blob([JSON.stringify(store.exportAll(), null, 1)], { type: "application/json" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `建築評估備份-${new Date().toISOString().slice(0, 10)}.json`; a.click(); return; }
     case "export-json": await exportJson(); return;
+    case "report": closeMenu(); await openReport(); return;
+    case "report-print": printReport(); return;
+    case "report-close": { const r = $("report"); if (r) { r.hidden = true; r.innerHTML = ""; } document.body.classList.remove("rp-open"); return; }
     case "tab": A.tab = b.dataset.tab; if (A.mode !== "trace") { A.mode = "select"; A.cur = null; A.big = false; } renderCase(); if (matchMedia("(max-width:760px)").matches) window.scrollTo({ top: 0 }); return;
     case "zoom-in": zoom(1 / 1.3); return;
     case "zoom-out": zoom(1.3); return;
