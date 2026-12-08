@@ -88,6 +88,9 @@ export function compute(C, S, over = {}) {
       const P = Ps[k];
       if (!P) return;
       const z = l.type === "road" ? "road" : "setback";
+      // 建築線往基地內退縮（土管要點或騎樓／無遮簷人行道）：手動輸入，未輸入時套用土管要點
+      const lsb = l.sb == null || l.sb === "" ? (sbRule ? sbRule.m : 0) : +l.sb || 0;
+      if (lsb > 0) P.segs.forEach(g2 => zones.push({ type: "setback", poly: [g2.at(0, 0), g2.at(g2.len, 0), g2.at(g2.len, lsb), g2.at(0, lsb)], label: `退縮 ${lsb} m`, m: lsb }));
       // 道路兩側各畫一條建築線（道路側互相面對）時，外側區域只到對面那條線為止
       const opp = R.linePairs.filter(pr => pr.includes(k)).map(pr => Ps[pr[0] === k ? pr[1] : pr[0]].main);
       P.zones.forEach(q => { let o = q; opp.forEach(f => { if (o.length > 2) o = G.clip(o, p => -f.loc(p)[1]); }); if (o.length > 2) zones.push({ type: z, poly: o, label: `建築線 ${k + 1}` }); });
@@ -96,7 +99,7 @@ export function compute(C, S, over = {}) {
         const multi = P.frames.length > 1, segs = P.segs.slice(f.run[0], f.run[1] + 1);
         // 手畫建築線是否貼著主基地（只貼著通路地時，主基地視為袋地，經通路地連接）
         let onB = 0; segs.forEach(g2 => { for (let j = 0; j < 40; j++) { const q = g2.at(g2.len * (j + .5) / 40, 0); if (buildR.inside(G.add(q, G.mul(g2.n, .3)))) onB += g2.len / 40; } });
-        bls.push({ key: multi ? `L${k}-${r + 1}` : `L${k}`, f, sb: 0, t0: 0, frontage: f.frontage, onBuild: onB >= 2 || !access.length, drawn: true, idx: k, segs,
+        bls.push({ key: multi ? `L${k}-${r + 1}` : `L${k}`, f, sb: 0, t0: lsb, setback: lsb, frontage: f.frontage, onBuild: onB >= 2 || !access.length, drawn: true, idx: k, segs,
           pts: [segs[0].e0, ...segs.map(g => g.e1)],
           label: `建築線 ${k + 1}${multi ? `（第 ${f.run[0] + 1}${f.run[1] > f.run[0] ? `～${f.run[1] + 1}` : ""} 段）` : P.segs.length > 1 ? `（${P.segs.length} 段合成）` : ""}` });
       });
@@ -105,15 +108,20 @@ export function compute(C, S, over = {}) {
     (C.roads || []).forEach((rd, k) => {
       const es = bedges.filter(e => rd.edgeKeys && rd.edgeKeys.length ? rd.edgeKeys.includes(e.key) : e.label === rd.label);
       const sbInfo = roadSetback(rd, C, S, urban);
-      R.roads.push({ ...rd, ...sbInfo, setback: rd.setback == null || rd.setback === "" ? (sbRule ? sbRule.m : 0) : +rd.setback, setbackAuto: rd.setback == null || rd.setback === "", frontage: es.reduce((s, e) => s + e.len, 0), edges: es.map(e => e.key) });
+      // 退縮建築：手動輸入 → 土管要點 → 縣市騎樓／無遮簷人行道（面臨規定寬度以上計畫道路）
+      const manual = !(rd.setback == null || rd.setback === ""), arcM = urban && !sbRule ? arcadeDepth(C, S, rd) : 0;
+      const back = manual ? +rd.setback || 0 : sbRule ? sbRule.m : arcM;
+      const why = manual ? "手動輸入" : sbRule ? "土管要點" : arcM ? "騎樓／無遮簷人行道" : "";
+      const zl = !manual && !sbRule && arcM ? `無遮簷人行道 ${arcM} m` : `退縮建築 ${back} m`;
+      R.roads.push({ ...rd, ...sbInfo, setback: back, setbackAuto: !manual, setbackWhy: why, arcade: arcM, frontage: es.reduce((s, e) => s + e.len, 0), edges: es.map(e => e.key) });
       es.forEach(e => {
         const f = G.lineFrame(e.a, e.b, e.n);
-        const sb = sbInfo.sb, back = rd.setback == null || rd.setback === "" ? (sbRule ? sbRule.m : 0) : +rd.setback || 0;
+        const sb = sbInfo.sb;
         if (sb > 0) zones.push({ type: "road", poly: [f.at(0, -300), f.at(f.len, -300), f.at(f.len, sb), f.at(0, sb)], label: "道路退讓" });
-        if (back > 0) zones.push({ type: "setback", poly: [f.at(0, sb), f.at(f.len, sb), f.at(f.len, sb + back), f.at(0, sb + back)], label: "退縮建築" });
+        if (back > 0) zones.push({ type: "setback", poly: [f.at(0, sb), f.at(f.len, sb), f.at(f.len, sb + back), f.at(0, sb + back)], label: zl, m: back });
       });
       // 同一條道路上、首尾相接且共線的地界邊（例：兩筆地號接在一起的臨路邊）合成一條建築線，排戶時可跨地號連續排（2026-12-08）
-      const sb = sbInfo.sb, back = rd.setback == null || rd.setback === "" ? (sbRule ? sbRule.m : 0) : +rd.setback || 0;
+      const sb = sbInfo.sb;
       for (const ch of collinearChains(es)) {
         const a0 = ch[0].a, b0 = ch[ch.length - 1].b, main = ch.reduce((x, y) => (y.len > x.len ? y : x));
         const f = G.lineFrame(a0, b0, ch[0].n), len = ch.reduce((t, e) => t + e.len, 0);
@@ -743,19 +751,33 @@ function byCount(pickMode, W, N, S) {
 }
 
 // ---------- 騎樓 ----------
+// 這條道路須設騎樓或無遮簷人行道時，回傳深度（m）；不需要回傳 0
+export function arcadeDepth(C, S, rd) {
+  const c = S.counties[C.site.county];
+  if (!c || !c.arcade || rd.type !== "plan") return 0;
+  const a = c.arcade, zone = C.site.zone || "", w = +rd.planWidth || +rd.width || 0;
+  let need = a.zones.some(z => zone.includes(z)) && w >= a.roadMin;
+  if (a.residentialRoadMin && zone.includes("住宅")) need = w >= a.residentialRoadMin;
+  return need ? a.depth : 0;
+}
 function arcadeCheck(C, S, R) {
   if (C.site.zoneType === "nonurban") return null;
   const c = S.counties[C.site.county];
   if (!c || !c.arcade) return null;
   const a = c.arcade, zone = C.site.zone || "";
+  if (R.planSetback) return null;   // 土管要點另有退縮規定者從其規定（由「土管退縮建築」檢討）
+  if (C.bl.mode === "draw") {
+    // 手畫建築線沒有路寬資料：提醒使用者自行判斷並填退縮
+    if (!a.zones.some(z => zone.includes(z))) return null;
+    const sbs = (C.bl.lines || []).map(l => +l.sb || 0), okAll = sbs.length && sbs.every(v => v >= a.depth - 1e-9);
+    return { law: `${zone}面臨 ${a.residentialRoadMin && zone.includes("住宅") ? a.residentialRoadMin : a.roadMin} m 以上計畫道路：應設騎樓或無遮簷人行道 ${a.depth} m`, design: okAll ? `各建築線已退縮 ≥ ${a.depth} m` : `手畫建築線無路寬資料；若面臨該寬度以上計畫道路，請在建築線填「退縮 ${a.depth} m」`, ok: okAll ? true : null, src: c.src };
+  }
   const roads = (C.roads || []).filter(r => r.type === "plan");
   if (!roads.length) return { law: `面臨 ${a.roadMin} m 以上計畫道路須設（深 ${a.depth} m）`, design: "未臨計畫道路", ok: true, src: c.src };
-  const wmax = Math.max(...roads.map(r => +r.planWidth || +r.width || 0));
-  let need = a.zones.some(z => zone.includes(z)) && wmax >= a.roadMin;
-  if (a.residentialRoadMin && zone.includes("住宅")) need = wmax >= a.residentialRoadMin;
-  return need
-    ? { law: `${zone}面臨 ${wmax} m 計畫道路：應設騎樓或無遮簷人行道 ${a.depth} m（土管要點另有退縮者從其規定）`, design: "請在道路設定填入「退縮建築」距離", ok: null, src: c.src }
-    : { law: `面臨 ${a.roadMin} m 以上計畫道路須設`, design: `計畫道路 ${wmax} m，免設`, ok: true, src: c.src };
+  const need = (R.roads || []).filter(r => r.arcade > 0 || arcadeDepth(C, S, r) > 0);
+  if (!need.length) { const wmax = Math.max(...roads.map(r => +r.planWidth || +r.width || 0)); return { law: `面臨 ${a.roadMin} m 以上計畫道路須設`, design: `計畫道路 ${wmax} m，免設`, ok: true, src: c.src }; }
+  const ok = need.every(r => (+r.setback || 0) >= a.depth - 1e-9);
+  return { law: `${zone}面臨 ${need.map(r => `${r.label}（${+r.planWidth || +r.width} m）`).join("、")} 計畫道路：應設騎樓或無遮簷人行道 ${a.depth} m`, design: need.map(r => `${r.label}：退縮 ${(+r.setback || 0).toFixed(2)} m${r.setbackAuto ? "（自動）" : ""}`).join("；"), ok, src: c.src };
 }
 
 // ---------- 財務（萬元） ----------
