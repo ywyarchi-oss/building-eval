@@ -666,6 +666,7 @@ function tabFin() {
     ${F.items.map((it, i) => `<div class="cost">
       <div class="c-name"><label>項目</label><input data-f="fin.name" data-i="${i}" value="${esc(it.name)}"></div>
       <div class="c-amt"><label>金額</label><b data-live="fin${i}">${fin ? f0(fin.rows[i] && fin.rows[i].value) + " 萬" : ""}</b></div>
+      <div class="c-fx" data-live="finFx${i}">${costFx(fin && fin.rows[i])}</div>
       <button class="c-del warn" data-act="fin-del" data-i="${i}" aria-label="刪除 ${esc(it.name)}">刪除</button>
       <div class="c-meth"><label>算法</label><select data-f="fin.method" data-i="${i}"><option value="area" ${it.method === "area" ? "selected" : ""}>坪數 × 單價</option><option value="pct" ${it.method === "pct" ? "selected" : ""}>某項目的 %</option><option value="fixed" ${it.method === "fixed" ? "selected" : ""}>直接輸入金額</option></select></div>
       ${it.method === "area" ? `<div class="c-p1"><label>坪數依據</label><select data-f="fin.basis" data-i="${i}"><option value="land" ${it.basis !== "floor" ? "selected" : ""}>土地坪數</option><option value="floor" ${it.basis === "floor" ? "selected" : ""}>總樓地板坪數</option></select></div><div class="c-p2"><label>單價（萬／坪）</label><input type="number" inputmode="decimal" step="0.1" data-f="fin.unit" data-i="${i}" value="${esc(it.unit)}"></div>`
@@ -683,15 +684,26 @@ function tabFin() {
 }
 LIVE.finRes = () => {
   const R = A.R; if (!R || !R.ok || !R.fin) return "";
-  const f = R.fin, n = R.n;
+  const f = R.fin, n = R.n, pr = A.C.finance.price;
   return `<table><tbody>
-    <tr><td>總成本</td><td class="n">${f0(f.cost)} 萬</td></tr>
-    <tr><td>每戶成本</td><td class="n">${f0(f.perUnitCost)} 萬（每戶約 ${f2(f.perUnitPing)} 坪）</td></tr>
-    <tr><td>銷售總額</td><td class="n">${f0(f.lo)}～${f0(f.hi)} 萬（${n} 戶）</td></tr>
-    <tr><td><b>總利潤</b></td><td class="n"><b class="${f.profitLo < 0 ? "ng" : ""}">${f0(f.profitLo)}～${f0(f.profitHi)} 萬</b></td></tr>
-    <tr><td>每戶利潤</td><td class="n">${n ? `${f0(f.profitLo / n)}～${f0(f.profitHi / n)} 萬` : "—"}</td></tr></tbody></table>`;
+    <tr><td>總成本</td><td class="n">${f0(f.cost)} 萬<div class="fx">${f.rows.map(r => `${esc(r.name)} ${f0(r.value)}`).join(" ＋ ")}</div></td></tr>
+    <tr><td>每戶成本</td><td class="n">${f0(f.perUnitCost)} 萬<div class="fx">${f0(f.cost)} 萬 ÷ ${n} 戶；每戶約 ${f2(f.perUnitPing)} 坪</div></td></tr>
+    <tr><td>銷售總額</td><td class="n">${f0(f.lo)}～${f0(f.hi)} 萬<div class="fx">${pr.mode === "ping" ? `${n} 戶 × ${f2(f.perUnitPing)} 坪 × ${f2(pr.lo)}～${f2(pr.hi)} 萬／坪` : `${n} 戶 × ${f0(pr.lo)}～${f0(pr.hi)} 萬／戶`}</div></td></tr>
+    <tr><td><b>總利潤</b></td><td class="n"><b class="${f.profitLo < 0 ? "ng" : ""}">${f0(f.profitLo)}～${f0(f.profitHi)} 萬</b><div class="fx">銷售總額 − 總成本 ${f0(f.cost)} 萬</div></td></tr>
+    <tr><td>每戶利潤</td><td class="n">${n ? `${f0(f.profitLo / n)}～${f0(f.profitHi / n)} 萬<div class="fx">總利潤 ÷ ${n} 戶</div>` : "—"}</td></tr></tbody></table>`;
 };
-for (let i = 0; i < 30; i++) LIVE["fin" + i] = () => { const r = A.R && A.R.fin && A.R.fin.rows[i]; return r ? f0(r.value) + " 萬" : ""; };
+for (let i = 0; i < 30; i++) {
+  LIVE["fin" + i] = () => { const r = A.R && A.R.fin && A.R.fin.rows[i]; return r ? f0(r.value) + " 萬" : ""; };
+  LIVE["finFx" + i] = () => costFx(A.R && A.R.fin && A.R.fin.rows[i]);
+}
+// 成本項目的計算式，例：土地 351.91 坪 × 10 萬／坪 ＝ 3,519 萬
+function costFx(r) {
+  if (!r || !r.fx) return "";
+  const x = r.fx, eq = ` ＝ <b>${f0(r.value)} 萬</b>`;
+  if (x.kind === "area") return `${x.qtyName} ${f2(x.qty)} 坪 × ${f2(x.unit)} 萬／坪${eq}`;
+  if (x.kind === "pct") return `${esc(x.refName)} ${f0(x.refVal)} 萬 × ${x.pct}%${eq}`;
+  return `直接輸入${eq}`;
+}
 
 // ---------- 行情 ----------
 function tabMkt() {

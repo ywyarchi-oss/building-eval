@@ -749,7 +749,15 @@ export function finance(C, R) {
     if (it.method === "pct") { const ref = items.find(x => x.id === it.of); return ref && ref.method !== "pct" ? val(ref) * (+it.pct || 0) / 100 : 0; }
     return 0;
   };
-  items.forEach(it => { const v = val(it); out[it.id] = v; rows.push({ ...it, value: v, basisText: it.method === "area" ? `${(it.basis === "floor" ? floorPing : landPing).toFixed(2)} 坪 × ${it.unit} 萬` : it.method === "pct" ? `${(items.find(x => x.id === it.of) || {}).name || "?"} × ${it.pct}%` : "直接輸入" }); });
+  items.forEach(it => {
+    const v = val(it); out[it.id] = v;
+    const ref = it.method === "pct" ? items.find(x => x.id === it.of) : null;
+    // 計算式用的數值（畫面組成「351.91 坪 × 10 萬／坪 ＝ 3,519 萬」）
+    const fx = it.method === "area" ? { kind: "area", qty: it.basis === "floor" ? floorPing : landPing, qtyName: it.basis === "floor" ? "總樓地板" : "土地", unit: +it.unit || 0 }
+      : it.method === "pct" ? { kind: "pct", refName: ref ? ref.name : "?", refVal: ref && ref.method !== "pct" ? val(ref) : 0, pct: +it.pct || 0 }
+      : { kind: "fixed" };
+    rows.push({ ...it, value: v, fx, basisText: it.method === "area" ? `${fx.qty.toFixed(2)} 坪 × ${it.unit} 萬` : it.method === "pct" ? `${fx.refName} × ${it.pct}%` : "直接輸入" });
+  });
   const cost = rows.reduce((s, r) => s + r.value, 0);
   const n = R.n || 0, pr = C.finance.price;
   const perUnitPing = G.toPing(n ? R.floorTotal / n : 0);

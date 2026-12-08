@@ -218,13 +218,16 @@ tr.sub td{border-top:0;padding-top:0}
 
 /* 成本項目：一項一列（桌機）／一項一張（手機），不必左右捲動 */
 .costs{display:grid;gap:10px}
-.cost{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto auto;grid-template-areas:"name meth amt del" "p1 p2 . .";gap:6px 10px;align-items:end;padding:10px 0;border-bottom:1px solid var(--line)}
+.cost{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto auto;grid-template-areas:"name meth amt del" "p1 p2 . ." "fx fx fx fx";gap:6px 10px;align-items:end;padding:10px 0;border-bottom:1px solid var(--line)}
 .cost label{display:block;font-size:12px;color:var(--mute);margin-bottom:3px}
 .c-name{grid-area:name}.c-meth{grid-area:meth}.c-p1{grid-area:p1}.c-p2{grid-area:p2}.c-amt{grid-area:amt;text-align:right;min-width:90px}.c-del{grid-area:del}
 .c-p1.wide{grid-column:p1/p2}
+.c-fx{grid-area:fx;font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}.c-fx b{color:var(--ink)}
+.c-fx:empty{display:none}
+td .fx{font-size:12px;color:var(--mute);font-weight:400;margin-top:2px}
 .c-amt b{display:block;font-size:16px;padding:8px 0;font-variant-numeric:tabular-nums;white-space:nowrap}
 @media(max-width:760px){
-  .cost{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"name amt" "meth meth" "p1 p2" "del del";padding:12px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--panel) 50%,transparent)}
+  .cost{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"name amt" "meth meth" "p1 p2" "fx fx" "del del";padding:12px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--panel) 50%,transparent)}
   .c-p1.wide{grid-column:1/-1}
   .c-amt b{font-size:18px}
   .c-del{justify-self:end;min-height:36px;padding:4px 14px;font-size:14px}
