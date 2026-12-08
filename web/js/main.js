@@ -157,6 +157,21 @@ function renderCase() {
   renderPanel();
   refreshLive();
   bindPlan();
+  syncSticky();
+}
+// 電腦版：上方數字列與分頁列固定在畫面上方，依實際高度設定位置
+let stickyRO = null;
+function syncSticky() {
+  const top = document.querySelector(".top"), k = $("kpis"); if (!top || !k) return;
+  const set = () => {
+    const st = document.documentElement.style;
+    st.setProperty("--topD", top.offsetHeight + "px");
+    st.setProperty("--kpiH", (getComputedStyle(k).display === "none" ? 0 : k.offsetHeight) + "px");
+    const f = document.querySelector(".foot"), w = document.querySelector(".wrap");   // 頁尾＋下方留白：地圖扣掉這段，捲到底時才不會被推上去
+    st.setProperty("--footH", ((f && f.offsetParent ? f.offsetHeight : 0) + (w ? parseFloat(getComputedStyle(w).paddingBottom) || 0 : 0)) + "px");
+  };
+  set();
+  if (window.ResizeObserver) { if (stickyRO) stickyRO.disconnect(); stickyRO = new ResizeObserver(set); stickyRO.observe(top); stickyRO.observe(k); }
 }
 function refreshLive() {
   if (A.view !== "case") return;
