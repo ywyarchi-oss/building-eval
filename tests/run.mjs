@@ -368,6 +368,32 @@ console.log("騎樓／無遮簷人行道退縮");
   C.layout.arcadeType = "walk";
 }
 
+console.log("臺中市土管範本（143 案）");
+{
+  const S = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
+  const tc = PLAN_AREAS.filter(p => p.county === "臺中市");
+  ok("臺中市範本 143 案、皆有名稱與出處", tc.length === 143 && tc.every(p => p.name && p.src && p.date));
+  ok("停車：150 m² 以下免設，超過每 150 m² 1 輛，餘數超過 75 加 1", planParkingCount({ free: 150, step: 150, remainder: 75 }, 150) === 0 && planParkingCount({ free: 150, step: 150, remainder: 75 }, 400) === 2 && planParkingCount({ free: 150, step: 150, remainder: 75 }, 370) === 1);
+  const A1 = tc.find(p => p.name.includes("舊有市區及一至五期"));
+  const C = newCase(S);
+  C.parcels = [{ no: "1", poly: [[0, 0], [40, 0], [40, 30], [0, 30]], role: "base", edgeLabels: ["路", "", "", ""] }];
+  Object.assign(C.site, { county: "臺中市", zoneType: "urban", planArea: A1.name, zone: "第二種住宅區", bc: 60, far: 220 });
+  C.bl = { mode: "auto", lines: [] };
+  Object.assign(C.layout, { plan: "A", anchor: "front", park: "two" });
+  C.roads = [{ label: "路", type: "plan", width: 8, setback: null, edgeKeys: ["1:0"] }];
+  const r8 = compute(C, S);
+  C.roads[0].width = 6; const r6 = compute(C, S);
+  ok("臺中舊市區：臨 8 m 計畫道路 → 騎樓／無遮簷人行道 4 m；臨 6 m → 退縮 0.5 m", r8.roads[0].setback === 4 && r8.roads[0].arcade === 4 && r6.roads[0].setback === 0.5 && r6.roads[0].setbackWhy === "土管要點" && A1.zones["第二種住宅區"][0] === 60 && A1.zones["第二種住宅區"][1] === 220, [r8.roads[0].setback, r6.roads[0].setback]);
+  const B1 = tc.find(p => p.name.startsWith("豐原都市計畫（土地使用分區管制要點）"));
+  Object.assign(C.site, { planArea: B1.name, zone: "第一種住宅區", devArea: false }); C.roads[0].width = 6;
+  const b0 = compute(C, S); C.site.devArea = true; const b1 = compute(C, S);
+  ok("豐原（臨 6 m 路）：整體開發地區住宅區退縮 5 m，非整體開發不退縮", b0.roads[0].setback === 0 && b1.roads[0].setback === 5, [b0.roads[0].setback, b1.roads[0].setback]);
+  const U = tc.find(p => p.name.includes("整體開發地區單元三"));
+  Object.assign(C.site, { planArea: U.name, zone: "第一種住宅區", devArea: false }); C.layout.rear = 1.5;
+  const u = compute(C, S), ry = u.checks.find(c => c.item === "後院深度");
+  ok("整體開發單元三：住宅區退縮 4 m（6 m 前院中 4 m 人行道），後院 3 m 檢討不符（設 1.5 m）", u.roads[0].setback === 4 && ry && ry.ok === false, u.roads[0].setback);
+}
+
 // 選擇性：直接讀 PDF
 const pdfDir = path.join(DIR, "pdf");
 const pdfjsPath = process.env.PDFJS || ["node_modules/pdfjs-dist/legacy/build/pdf.mjs", "/opt/npm-tools/node_modules/pdfjs-dist/legacy/build/pdf.mjs"].map(p => path.resolve(p)).find(p => fs.existsSync(p));

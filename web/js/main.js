@@ -9,7 +9,7 @@ import { pick as pickMarket, COUNTY_CODE, rocText } from "./market.js";
 import { drawAerial, LAYERS } from "./aerial.js";
 import { buildExport, standaloneSvg } from "./export.js";
 import { reportHtml, REPORT_CSS } from "./report.js";
-import { PLAN_AREAS, findPlan, pickRule } from "./zoning.js";
+import { PLAN_AREAS, findPlan, pickRule, planYard, ruleApplies } from "./zoning.js";
 
 const PDFJS = new URL("vendor/pdfjs/", document.baseURI).href;   // 相對於網頁，而不是這支程式
 let pdfjsLib = null;
@@ -485,7 +485,7 @@ function tabSite() {
   <div class="card"><h3>使用分區與強度${s.confirmed ? `<span class="tag ok">已確認</span>` : `<span class="tag auto">待確認</span>`}</h3>
     <div class="seg" style="margin-bottom:8px"><button aria-pressed="${s.zoneType !== "nonurban"}" data-act="set" data-f="site.zoneType" data-v="urban">都市計畫內</button><button aria-pressed="${s.zoneType === "nonurban"}" data-act="set" data-f="site.zoneType" data-v="nonurban">非都市土地</button></div>
     <div class="g2">
-      ${s.zoneType !== "nonurban" ? `<div><label>都市計畫區</label><select data-f="site.planArea"><option value="">${plans.length ? "請選擇（或下方手動輸入）" : "此縣市尚無範本"}</option>${plans.map(p => `<option ${pa && pa.name === p.name ? "selected" : ""}>${esc(p.name)}</option>`).join("")}${s.planArea && !pa ? `<option selected>${esc(s.planArea)}</option>` : ""}</select></div>` : ""}
+      ${s.zoneType !== "nonurban" ? `<div><label>都市計畫區</label><select data-f="site.planArea"><option value="">${plans.length ? "請選擇（或下方手動輸入）" : "此縣市尚無範本"}</option>${(() => { const opt = p => `<option ${pa && pa.name === p.name ? "selected" : ""}>${esc(p.name)}</option>`, gs = [...new Set(plans.map(p => p.group || ""))]; return gs.length > 1 || gs[0] ? gs.map(g => g ? `<optgroup label="${esc(g)}">${plans.filter(p => (p.group || "") === g).map(opt).join("")}</optgroup>` : plans.filter(p => !p.group).map(opt).join("")).join("") : plans.map(opt).join(""); })()}${s.planArea && !pa ? `<option selected>${esc(s.planArea)}</option>` : ""}</select></div>` : ""}
       <div><label>${s.zoneType === "nonurban" ? "使用地類別" : "使用分區"}</label>${s.zoneType !== "nonurban" && pa && Object.keys(pa.zones).length ? `<select data-f="site.zone"><option value="">請選擇</option>${zoneList.map(z => `<option ${s.zone === z ? "selected" : ""}>${esc(z)}</option>`).join("")}${s.zone && !zoneList.includes(s.zone) ? `<option selected>${esc(s.zone)}</option>` : ""}</select>` : `<input list="zlist" data-f="site.zone" value="${esc(s.zone)}"><datalist id="zlist">${zoneList.map(z => `<option>${esc(z)}</option>`).join("")}</datalist>`}</div>
       <div><label>建蔽率 %</label><input type="number" data-f="site.bc" value="${esc(s.bc)}"></div>
       <div><label>容積率 %</label><input type="number" data-f="site.far" value="${esc(s.far)}"></div>
@@ -501,15 +501,19 @@ function tabSite() {
 // 土管範本摘要：適用的退縮、停車規定與疑義
 function planBox(pa, s, R) {
   const ctx = R && R.planCtx || { zone: s.zone, dev: !!s.devArea, base: 0 };
-  const sb = pickRule(pa.setback, ctx), pk = pickRule(pa.parking, ctx);
+  const sb = pickRule(pa.setback, ctx), pk = pickRule(pa.parking, ctx), yd = planYard(pa, s.zone);
   const z = pa.zones[s.zone];
+  // 依路寬的退縮規則（臺中）：列出本分區適用的各條
+  const roadRules = (pa.setback || []).filter(r => r.when && (r.when.roadMin != null || r.when.roadMax != null) && ruleApplies({ ...r, when: { ...r.when, roadMin: null, roadMax: null } }, ctx));
+  const cond = r => r.when.roadMin != null ? `面臨 ${r.when.roadMin} m 以上計畫道路` : `面臨未達 ${r.when.roadMax} m 計畫道路或現有巷道`;
   return `<div class="planbox-info">
     <p class="pi-title"><b>依土管要點</b>：${esc(pa.doc)}${pa.date ? `（${esc(pa.date)}）` : ""}</p>
     <ul>
       <li>${z ? `${esc(s.zone)}：建蔽率 ${z[0]}%、容積率 ${z[1]}%` : s.zone ? `${esc(s.zone)} 不在範本內，請手動輸入建蔽率、容積率` : "請選擇使用分區"}</li>
-      <li>退縮：${sb ? `自道路境界線 ${sb.m} m${sb.note ? `（${esc(sb.note)}）` : ""}${A.C.bl.mode === "draw" ? "；目前是手畫建築線，請把線畫在退縮後的位置，或改用「依道路推估」" : "，已自動帶入「建築線」頁道路"}` : (pa.setback || []).length ? "本基地條件不適用要點退縮規定，依建築管理自治條例" : "要點未規定，依建築管理自治條例"}</li>
-      <li>停車：${pk ? (pk.first ? `${pk.first} m² 以下 1 部，超過每 ${pk.step} m² 加 1 部` : `每 ${pk.step} m² 1 部，餘數超過 ${pk.remainder} m² 加 1 部`) + (pk.perUnitMin ? "，且每戶至少 1 部" : "") + (pk.note ? `（${esc(pk.note)}）` : "") : "依建築技術規則第 59 條"}</li>
-      ${pa.yard ? `<li>${[pa.yard.front && `前院 ≥ ${pa.yard.front} m`, pa.yard.rear && `後院 ≥ ${pa.yard.rear} m`].filter(Boolean).join("、")}</li>` : ""}
+      ${roadRules.map(r => `<li>退縮（${cond(r)}）：${r.arcade ? `騎樓或 ${r.m} m 無遮簷人行道` : `${r.m} m`}，依各道路路寬自動帶入</li>`).join("")}
+      <li>退縮：${sb ? `自道路境界線 ${sb.m} m${sb.note ? `（${esc(sb.note)}）` : ""}${A.C.bl.mode === "draw" ? "；目前是手畫建築線，請把線畫在退縮後的位置，或改用「依道路推估」" : "，已自動帶入「建築線」頁道路"}` : roadRules.length ? "見上方依路寬規定" : (pa.setback || []).length ? "本基地條件不適用要點退縮規定，依建築管理自治條例" : "要點未規定，依建築管理自治條例"}</li>
+      <li>停車：${pk ? (pk.free != null ? `${pk.free} m² 以下免設，超過部分每 ${pk.step} m² 1 輛，餘數超過 ${pk.remainder} m² 加 1 輛` : pk.first ? `${pk.first} m² 以下 1 部，超過每 ${pk.step} m² 加 1 部` : `每 ${pk.step} m² 1 部，餘數超過 ${pk.remainder} m² 加 1 部`) + (pk.perUnitMin ? "，且每戶至少 1 部" : "") + (pk.note ? `（${esc(pk.note)}）` : "") : "依建築技術規則第 59 條"}</li>
+      ${yd && (yd.front || yd.rear) ? `<li>${[yd.front && `前院 ≥ ${yd.front} m`, yd.rear && `後院 ≥ ${yd.rear} m`].filter(Boolean).join("、")}</li>` : ""}
       ${(pa.notes || []).map(n => `<li>${esc(n)}</li>`).join("")}
     </ul>
     ${(pa.check || []).length ? `<p class="msg mid">⚠ ${pa.check.map(esc).join("；")}</p>` : ""}
@@ -911,7 +915,7 @@ function renderSettings() {
   <div class="card"><h3>縣市規定與都市計畫區範本（進階）</h3>
     <p class="note">現有巷道退讓、騎樓、各都市計畫區建蔽率／容積率。格式為 JSON；整理好的土管要點請交給 Claude 轉成這裡的格式。</p>
     <label>縣市規定</label><textarea id="jsCounties" rows="8" style="font-family:monospace;font-size:13px">${esc(JSON.stringify(s.counties, null, 1))}</textarea>
-    <label style="margin-top:8px">自訂都市計畫區範本（內建 ${PLAN_AREAS.length} 個彰化縣範本以外；名稱相同時以內建為準）</label><textarea id="jsPlans" rows="8" style="font-family:monospace;font-size:13px">${esc(JSON.stringify(s.planAreas, null, 1))}</textarea>
+    <label style="margin-top:8px">自訂都市計畫區範本（內建 ${PLAN_AREAS.length} 個彰化縣、臺中市範本以外；名稱相同時以內建為準）</label><textarea id="jsPlans" rows="8" style="font-family:monospace;font-size:13px">${esc(JSON.stringify(s.planAreas, null, 1))}</textarea>
     <div class="seg" style="margin-top:8px"><button class="pri" data-act="set-json">儲存進階設定</button><button class="warn" data-act="set-reset">全部恢復預設值</button></div></div>
   <div class="card"><h3>資料備份</h3><div class="seg"><button data-act="export">匯出全部（案件＋設定）</button></div></div>`;
 }

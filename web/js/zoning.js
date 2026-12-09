@@ -1,3 +1,4 @@
+import { TAICHUNG } from "./zoning_taichung.js";
 // 彰化縣都市計畫區土管要點範本（2026-12-07 依使用者提供之土管要點 PDF 整理）
 // zones：分區 → [建蔽率 %, 容積率 %]
 // setback：退縮規則，依序比對，第一條符合者適用；when 為適用條件
@@ -222,10 +223,13 @@ export const PLAN_AREAS = [
     doc: "八卦山脈風景特定區計畫（第二次通盤檢討）", date: "", src: "八卦山風景區土管.pdf",
     zones: {}, setback: [], parking: [],
     check: ["上傳的檔案只有目錄，土管條文在「表十七」，尚未提供，建蔽率、容積率請手動輸入"]
-  }
+  },
+  ...TAICHUNG
 ];
 
 // 依都市計畫區名稱找範本（查詢結果的名稱格式不一，用名稱或別名互相包含比對）
+// 前後院：分區另有規定（yardZones）時優先
+export function planYard(plan, zone) { return plan ? ((plan.yardZones || {})[zone] || plan.yard || null) : null; }
 export function findPlan(county, name, extra = []) {
   if (!name) return null;
   const all = [...PLAN_AREAS, ...extra.filter(e => !PLAN_AREAS.some(p => p.name === e.name))];
@@ -241,9 +245,13 @@ export function findPlan(county, name, extra = []) {
 // 規則是否適用
 export function ruleApplies(r, ctx) {
   if (r.zones && r.zones.length && !r.zones.includes(ctx.zone)) return false;
+  if (r.zoneKind && !String(ctx.zone || "").includes(r.zoneKind)) return false;   // 例："住宅" 適用所有住宅區
   const w = r.when || {};
   if (w.dev && !ctx.dev) return false;
   if (w.baseMin && !(ctx.base >= w.baseMin)) return false;
+  // 依面前道路寬度（2026-12-08 臺中）：沒有路寬資料（手畫建築線、整案判斷）時不適用
+  if (w.roadMin != null && !(ctx.roadW >= w.roadMin)) return false;
+  if (w.roadMax != null && !(ctx.roadW != null && (ctx.roadW < w.roadMax || ctx.lane))) return false;
   return true;
 }
 export const pickRule = (rules, ctx) => (rules || []).find(r => ruleApplies(r, ctx)) || null;
@@ -251,6 +259,8 @@ export const pickRule = (rules, ctx) => (rules || []).find(r => ruleApplies(r, c
 // 依規則算一棟（或一戶）的法定停車
 export function planParkingCount(rule, floor) {
   if (floor <= 0) return 0;
+  // { free: 150, step: 150, remainder: 75 }：≤ free 免設；超過部分每 step 1 輛，餘數超過 remainder 再 1 輛（臺中）
+  if (rule.free != null) { const x = Math.max(0, floor - rule.free), q = Math.floor(x / rule.step), r = x - q * rule.step; return q + (r > rule.remainder ? 1 : 0); }
   if (rule.first) return 1 + Math.ceil(Math.max(0, floor - rule.first) / rule.step);
   const q = Math.floor(floor / rule.step), r = floor - q * rule.step;
   return Math.max(1, q + (r > rule.remainder ? 1 : 0));
