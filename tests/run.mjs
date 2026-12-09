@@ -247,6 +247,12 @@ console.log("土管要點範本（彰化縣 20 份）");
   const R2 = compute(C, S);
   ok("手動改退縮 2 m → 法規檢討「土管退縮建築」不符", R2.roads[0].setback === 2 && R2.checks.find(c => c.item === "土管退縮建築").ok === false);
   Object.assign(C.site, { planArea: "二林" }); C.roads[0].setback = null;
+  {
+    const H = JSON.parse(JSON.stringify(C)); H.roads[0].setback = null;
+    Object.assign(H.site, { planArea: "和美都市計畫", zone: "住宅區", bc: 60, far: 200 });
+    const RH = compute(H, S);
+    ok("和美：住宅區 200%、原公一另列、基地 ≥ 1,000 m² 退縮 5 m", findPlan("彰化縣", "變更和美都市計畫（第四次通盤檢討）").name === "和美都市計畫" && findPlan("彰化縣", "原公一").name.includes("原公一") && findPlan("彰化縣", "和美都市計畫").zones["商業區"].join() === "80,320" && RH.roads[0].setback === 5 && RH.roads[0].setbackAuto, RH.roads[0].setback);
+  }
   const R3 = compute(C, S);
   ok("二林：要點未規定退縮 → 0 m、停車依技術規則", !R3.planSetback && R3.roads[0].setback === 0 && !R3.parkRule);
   Object.assign(C.site, { planArea: "員林都市計畫（整體開發單元1～10）", zone: "住宅區" }); C.layout.rear = 1;
