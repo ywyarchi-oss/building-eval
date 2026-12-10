@@ -3,6 +3,7 @@ import * as G from "./geom.js";
 import { compute, newCase, PARK, PLAN, planName, ROLE, optionCombos, optionRow, rankOptions, linePts, pathNormal, shiftPath, pathAnchors, optimizePaths } from "./engine.js";
 import { parseCadastralPdf, edgeNeighbors, renderPageImage } from "./cadastral.js";
 import { store } from "./store.js";
+import { cloudEnabled, cloudState, initCloud, cloudSignIn, cloudSignOut } from "./cloud.js";
 import { DEFAULT_SETTINGS } from "./settings.js";
 import { findParcel, findZone, findAdmin, MANUAL_LINKS } from "./lookup.js";
 import { pick as pickMarket, COUNTY_CODE, rocText } from "./market.js";
@@ -35,7 +36,7 @@ function changed(full = false) {
   recompute();
   if (full) renderCase(); else refreshLive();
   clearTimeout(saveT);
-  saveT = setTimeout(() => { if (A.C && !store.save(A.C, { n: A.R && A.R.n })) toast("瀏覽器空間不足，無法存檔。請匯出備份後刪除舊案件。"); }, 400);
+  saveT = setTimeout(() => { saveT = null; if (A.C && !store.save(A.C, { n: A.R && A.R.n })) toast("瀏覽器空間不足，無法存檔。請匯出備份後刪除舊案件。"); }, 400);
 }
 function recompute() { A.R = A.C ? compute(A.C, S) : null; }
 
@@ -70,6 +71,38 @@ function openMenu() {
 }
 function closeMenu() { const m = $("menu"); if (m) m.remove(); }
 
+// ISO 時間（UTC）→ 本地「YYYY-MM-DD HH:mm」
+function localTime(iso) {
+  const d = new Date(iso || ""); if (isNaN(d)) return "";
+  const z = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`;
+}
+
+// ---------- 雲端同步 ----------
+function cloudBox() {
+  const c = cloudState();
+  const who = c.user ? `<span class="note">${esc(c.user.email || "")}</span>` : "";
+  const out = c.user ? `<button data-act="cloud-out">登出</button>` : "";
+  switch (c.status) {
+    case "loading": return `<span class="tag">雲端連線中…</span>`;
+    case "signedout": return `<span class="tag auto">尚未登入雲端：案件只存在這台裝置</span><button class="pri" data-act="cloud-in">用公司 Google 帳號登入</button>`;
+    case "syncing": return `<span class="tag">同步中…</span>${who}`;
+    case "ok": return `<span class="tag ok">☁ 已同步（全團隊共用）</span>${who}${out}`;
+    case "denied": return `<span class="tag auto">${esc(c.msg)}</span>${who}${out}`;
+    default: return `<span class="tag auto">${esc(c.msg || "雲端同步發生問題")}</span>${who}${c.user ? out : `<button data-act="cloud-in">重新登入</button>`}`;
+  }
+}
+function onCloudStatus() { const b = $("cloudBox"); if (b) b.innerHTML = cloudBox(); }
+function onCloudRemote(ids) {
+  if (A.view === "list") return renderList();
+  if (A.view !== "case" || !A.C || !ids.includes(A.C.id)) return;
+  const c = store.get(A.C.id);
+  if (!c) return toast("同事刪除了這個案件；若繼續修改，會重新存回雲端");
+  const busy = saveT || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
+  if (busy) return toast("同事剛更新了這個案件；回列表再打開即可看到最新內容");
+  A.C = c; recompute(); renderCase(); toast("已載入同事的最新修改");
+}
+
 // ---------- 案件列表 ----------
 function renderList() {
   const L = store.list();
@@ -79,11 +112,12 @@ function renderList() {
     <label style="display:inline-block"><input type="file" id="newPdf" accept="application/pdf" hidden><span class="pri" style="display:inline-block;padding:8px 14px;border-radius:8px;background:var(--acc);color:var(--on-acc);font-weight:700;cursor:pointer">選擇謄本 PDF</span></label>
     <button data-act="new-blank" style="margin-left:6px">不用謄本，先建空白案件</button></div>
     <p class="note">系統直接讀取電子謄本的向量地界與地號，著色的宗地會自動成為基地。</p></div>
-  <div class="card"><h3>案件（${L.length}）<span class="tag">只存在這台裝置</span></h3>
-    <div class="list">${L.length ? L.map(c => `<div class="caseitem"><button class="ci-open" data-act="open" data-id="${c.id}"><b>${esc(c.name)}</b><span class="note">${esc(c.place || "尚未輸入地號")}${c.n != null ? `・${c.n} 戶` : ""}・更新 ${esc((c.updated || "").slice(0, 16).replace("T", " "))}</span></button>
+  <div class="card"><h3>案件（${L.length}）${cloudEnabled ? "" : `<span class="tag">只存在這台裝置</span>`}</h3>
+    ${cloudEnabled ? `<div id="cloudBox" class="cloudbox">${cloudBox()}</div>` : ""}
+    <div class="list">${L.length ? L.map(c => `<div class="caseitem"><button class="ci-open" data-act="open" data-id="${c.id}"><b>${esc(c.name)}</b><span class="note">${esc(c.place || "尚未輸入地號")}${c.n != null ? `・${c.n} 戶` : ""}・更新 ${esc(localTime(c.updated))}</span></button>
       <button class="ci-more" data-act="case-menu" data-id="${c.id}" aria-label="${esc(c.name)} 的更多動作">⋯</button></div>`).join("") : `<p class="note">還沒有案件。</p>`}</div>
     <div class="seg" style="margin-top:12px"><button data-act="export">匯出全部（備份）</button><label style="margin:0"><input type="file" id="importFile" accept="application/json" hidden><span style="display:inline-block;border:1px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer">匯入備份</span></label></div>
-    <p class="note">換電腦或手機時：在舊裝置按「匯出全部」，到新裝置按「匯入備份」。</p></div>`;
+    <p class="note">${cloudEnabled ? "登入雲端後，案件會自動同步到每一台裝置、全團隊共用；匯出備份可另外留存。" : "換電腦或手機時：在舊裝置按「匯出全部」，到新裝置按「匯入備份」。"}</p></div>`;
   const drop = $("drop");
   drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("on"); });
   drop.addEventListener("dragleave", () => drop.classList.remove("on"));
@@ -126,7 +160,7 @@ async function loadPdfInto(C, file) {
 function openCase(C) {
   A.C = C; A.view = "case"; A.tab = A.tab || "site"; A.vb = null; A.opts = null;
   if (!C.parcels.length && !A.cur) A.mode = "select";
-  recompute(); store.save(C, { n: A.R && A.R.n });
+  recompute(); store.save(C, { n: A.R && A.R.n }, false);
   location.hash = "case";
   render();
 }
@@ -972,6 +1006,8 @@ document.addEventListener("click", async e => {
       A.mode = "select"; A.cur = null; A.big = false; changed(true); return;
     case "go-list": A.view = "list"; A.C = null; location.hash = ""; render(); return;
     case "go-settings": A.view = "settings"; render(); return;
+    case "cloud-in": cloudSignIn(); return;
+    case "cloud-out": cloudSignOut(); return;
     case "go-laws": A.view = "laws"; await loadLaws(); render(); return;
     case "new-blank": openCase(newCase(S)); return;
     case "open": { const c = store.get(b.dataset.id); if (c) { A.tab = "site"; A.mode = "select"; A.cur = null; A.sels = []; A.lookupMsg = null; openCase(c); } return; }
@@ -1186,3 +1222,4 @@ window.addEventListener("resize", () => { if (A.view === "case") drawPlan(); });
 window.addEventListener("hashchange", () => { if (!location.hash && A.view === "case") { A.view = "list"; A.C = null; render(); } });
 loadLaws().then(() => renderTop());
 render();
+initCloud({ store, onStatus: onCloudStatus, onRemote: onCloudRemote });

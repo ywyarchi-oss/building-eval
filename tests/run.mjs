@@ -394,6 +394,40 @@ console.log("臺中市土管範本（143 案）");
   ok("整體開發單元三：住宅區退縮 4 m（6 m 前院中 4 m 人行道），後院 3 m 檢討不符（設 1.5 m）", u.roads[0].setback === 4 && ry && ry.ok === false, u.roads[0].setback);
 }
 
+console.log("雲端同步（模擬雲端）");
+{
+  const { store } = await import("../web/js/store.js");
+  const { reconcile, createSync } = await import("../web/js/cloud.js");
+  const mem = new Map();
+  globalThis.localStorage = { getItem: k => mem.has(k) ? mem.get(k) : null, setItem: (k, v) => mem.set(k, String(v)), removeItem: k => mem.delete(k) };
+  const r = reconcile({ a: "2", b: "5", c: "1", x: "1" }, [{ id: "a", updated: "3" }, { id: "b", updated: "4" }, { id: "d", updated: "1" }, { id: "e", updated: "9", deleted: true }, { id: "c", updated: "2", deleted: true }, { id: "t", updated: "2" }], { t: "3" }, true);
+  ok("比對：較新者勝、刪除與刪除記錄", r.toLocal.join() === "a,d" && r.toRemote.join() === "b,x" && r.delLocal.join() === "c" && r.delRemote.join() === "t", JSON.stringify(r));
+  // 兩台裝置共用一個模擬雲端
+  const cloud = new Map(); const subs = [];
+  const backend = { put: async d => { cloud.set(d.id, { ...d }); for (const f of subs) f([{ ...d }], false); }, listen: cb => { subs.push(cb); cb([...cloud.values()].map(d => ({ ...d })), true); return () => { } } };
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const C = newCase(S, "雲端測試"); store.save(C);                       // 登入前就有的案件
+  const sA = createSync({ store, backend, delay: 5 });
+  await sleep(20);
+  ok("登入後：本機原有案件自動上傳", cloud.has(C.id) && JSON.parse(cloud.get(C.id).data).name === "雲端測試");
+  // 換一台裝置（清空本機）→ 下載
+  sA.stop(); mem.clear(); subs.length = 0;
+  let got = [];
+  const sB = createSync({ store, backend, delay: 5, onRemote: ids => got.push(...ids) });
+  ok("新裝置：自動下載雲端案件", store.get(C.id) && store.get(C.id).name === "雲端測試" && got.includes(C.id));
+  // 同事改了 → 推播到這台
+  const D = JSON.parse(cloud.get(C.id).data); D.name = "同事改名"; D.updated = new Date(Date.now() + 60000).toISOString();
+  await backend.put({ ...cloud.get(C.id), name: D.name, updated: D.updated, data: JSON.stringify(D) });
+  ok("同事修改：這台自動更新", store.get(C.id).name === "同事改名" && store.list()[0].name === "同事改名");
+  // 打開案件（不改內容）不上傳
+  const before = cloud.get(C.id).updated; store.save(store.get(C.id), { n: 3 }, false); await sleep(20);
+  ok("只打開案件：不改更新時間、不上傳", cloud.get(C.id).updated === before && store.list()[0].n === 3);
+  // 刪除 → 雲端留刪除記錄，另一台也移除
+  store.remove(C.id); await sleep(20);
+  ok("刪除：雲端標記已刪除、本機刪除記錄清掉", cloud.get(C.id).deleted === true && !store.get(C.id) && !(C.id in store.tombs()));
+  sB.stop(); delete globalThis.localStorage;
+}
+
 // 選擇性：直接讀 PDF
 const pdfDir = path.join(DIR, "pdf");
 const pdfjsPath = process.env.PDFJS || ["node_modules/pdfjs-dist/legacy/build/pdf.mjs", "/opt/npm-tools/node_modules/pdfjs-dist/legacy/build/pdf.mjs"].map(p => path.resolve(p)).find(p => fs.existsSync(p));

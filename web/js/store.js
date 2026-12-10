@@ -1,7 +1,7 @@
-// 案件與設定存放在瀏覽器（第一版沒有帳號；換裝置看不到，請用「匯出」備份）
+// 案件與設定存放在瀏覽器；有設定雲端（cloud.js）時，案件另外自動同步到 Firebase
 import { DEFAULT_SETTINGS } from "./settings.js";
 
-const K_INDEX = "bep.cases", K_CASE = id => "bep.case." + id, K_SET = "bep.settings", K_READ = "bep.lawsRead";
+const K_INDEX = "bep.cases", K_CASE = id => "bep.case." + id, K_SET = "bep.settings", K_READ = "bep.lawsRead", K_TOMB = "bep.deleted";
 const ls = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } },
@@ -21,15 +21,34 @@ export const store = {
   resetSettings() { ls.del(K_SET); },
   list() { return ls.get(K_INDEX, []).sort((a, b) => (b.updated || "").localeCompare(a.updated || "")); },
   get(id) { return ls.get(K_CASE(id), null); },
-  save(C, summary = {}) {
-    C.updated = new Date().toISOString();
-    const ok = ls.set(K_CASE(C.id), C);
-    const idx = ls.get(K_INDEX, []).filter(x => x.id !== C.id);
-    idx.push({ id: C.id, name: C.name, updated: C.updated, place: [C.site.county, C.site.town, C.site.section, C.site.landnos].filter(Boolean).join(" "), ...summary });
-    ls.set(K_INDEX, idx);
+  // touch=false：只更新列表摘要，不改「更新時間」，也不觸發雲端上傳（例：單純打開案件）
+  save(C, summary = {}, touch = true) {
+    if (touch || !C.updated) C.updated = new Date().toISOString();
+    const ok = this.putLocal(C, summary);
+    if (ok && touch && this.hooks.save) this.hooks.save(C.id);
     return ok;
   },
-  remove(id) { ls.del(K_CASE(id)); ls.set(K_INDEX, ls.get(K_INDEX, []).filter(x => x.id !== id)); },
+  remove(id) {
+    this.removeLocal(id);
+    const t = ls.get(K_TOMB, {}); t[id] = new Date().toISOString(); ls.set(K_TOMB, t);
+    if (this.hooks.remove) this.hooks.remove(id);
+  },
+  // 以下給雲端同步用：直接寫入本機，不改時間、不觸發上傳
+  hooks: { save: null, remove: null },
+  index() { return ls.get(K_INDEX, []); },
+  entry(id) { return this.index().find(x => x.id === id) || null; },
+  putLocal(C, summary = {}) {
+    const ok = ls.set(K_CASE(C.id), C);
+    if (!ok) return false;
+    const old = this.entry(C.id) || {};
+    const idx = this.index().filter(x => x.id !== C.id);
+    idx.push({ n: old.n, ...summary, id: C.id, name: C.name, updated: C.updated, place: [C.site.county, C.site.town, C.site.section, C.site.landnos].filter(Boolean).join(" ") });
+    ls.set(K_INDEX, idx);
+    return true;
+  },
+  removeLocal(id) { ls.del(K_CASE(id)); ls.set(K_INDEX, this.index().filter(x => x.id !== id)); },
+  tombs() { return ls.get(K_TOMB, {}); },
+  clearTomb(id) { const t = ls.get(K_TOMB, {}); if (id in t) { delete t[id]; ls.set(K_TOMB, t); } },
   exportAll() { return { app: "building-eval", exported: new Date().toISOString(), settings: ls.get(K_SET, {}), cases: this.list().map(x => this.get(x.id)).filter(Boolean) }; },
   importAll(data) {
     let n = 0;
