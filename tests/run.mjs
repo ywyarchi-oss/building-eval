@@ -253,6 +253,14 @@ console.log("土管要點範本（彰化縣 20 份）");
     const RH = compute(H, S);
     ok("和美：住宅區 200%、原公一另列、基地 ≥ 1,000 m² 退縮 5 m", findPlan("彰化縣", "變更和美都市計畫（第四次通盤檢討）").name === "和美都市計畫" && findPlan("彰化縣", "原公一").name.includes("原公一") && findPlan("彰化縣", "和美都市計畫").zones["商業區"].join() === "80,320" && RH.roads[0].setback === 5 && RH.roads[0].setbackAuto, RH.roads[0].setback);
   }
+  {
+    const names = ["秀水", "社頭", "芬園", "花壇", "芳苑", "埔心", "埔鹽", "高速公路員林交流道附近特定區", "埤頭", "鹿港福興", "溪州", "線西"];
+    const run = (plan, zone, dev) => { const H = JSON.parse(JSON.stringify(C)); H.roads[0].setback = null; Object.assign(H.site, { planArea: plan, zone, bc: 60, far: 200, dev: !!dev }); return compute(H, S); };
+    ok("彰化新增 12 份土管：範本都找得到", names.every(n => findPlan("彰化縣", n) && findPlan("彰化縣", n).name === n) && findPlan("彰化縣", "變更鹿港福興都市計畫").name === "鹿港福興" && findPlan("彰化縣", "高速公路員林交流道附近特定區計畫").name.includes("員林交流道"));
+    ok("彰化新增：住商建蔽容積抽查", findPlan("彰化縣", "線西").zones["商業區"].join() === "80,300" && findPlan("彰化縣", "埔鹽").zones["住宅區"].join() === "60,180" && findPlan("彰化縣", "溪州").zones["商業區"].join() === "80,320" && findPlan("彰化縣", "花壇").zones["住宅區（建蔽率 ≤ 50%）"].join() === "50,180" && findPlan("彰化縣", "八卦山").zones["商業區"].join() === "60,180");
+    ok("線西：基地 ≥ 1,000 m² 退 5 m；埤頭非整體開發不退縮", run("線西", "住宅區").roads[0].setback === 5 && run("埤頭", "住宅區").roads[0].setback === 0);
+    ok("花壇：停車全區 300 免設、每 120 m²", planParkingCount({ free: 300, step: 120, remainder: 0 }, 300) === 0 && planParkingCount({ free: 300, step: 120, remainder: 0 }, 301) === 1 && planParkingCount({ free: 300, step: 120, remainder: 0 }, 540) === 2 && planParkingCount({ free: 300, step: 120, remainder: 0 }, 541) === 3);
+  }
   const R3 = compute(C, S);
   ok("二林：要點未規定退縮 → 0 m、停車依技術規則", !R3.planSetback && R3.roads[0].setback === 0 && !R3.parkRule);
   Object.assign(C.site, { planArea: "員林都市計畫（整體開發單元1～10）", zone: "住宅區" }); C.layout.rear = 1;
