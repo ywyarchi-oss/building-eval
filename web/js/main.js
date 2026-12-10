@@ -2,7 +2,7 @@
 import * as G from "./geom.js";
 import { compute, newCase, PARK, PLAN, planName, ROLE, optionCombos, optionRow, rankOptions, linePts, pathNormal, shiftPath, pathAnchors, optimizePaths } from "./engine.js";
 import { parseCadastralPdf, edgeNeighbors, renderPageImage } from "./cadastral.js";
-import { store } from "./store.js";
+import { store, TRASH_DAYS } from "./store.js";
 import { cloudEnabled, cloudState, initCloud, cloudSignIn, cloudSignOut } from "./cloud.js";
 import { DEFAULT_SETTINGS } from "./settings.js";
 import { findParcel, findZone, findAdmin, MANUAL_LINKS } from "./lookup.js";
@@ -103,6 +103,16 @@ function onCloudRemote(ids) {
   A.C = c; recompute(); renderCase(); toast("已載入同事的最新修改");
 }
 
+// ---------- 最近刪除 ----------
+function trashHtml() {
+  const T = store.trashList();
+  if (!T.length) return "";
+  const left = at => Math.max(0, Math.ceil(TRASH_DAYS - (Date.now() - new Date(at)) / 864e5));
+  return `<details class="trash" id="trashBox"${A.trashOpen ? " open" : ""}><summary>最近刪除（${T.length}）<span class="note">保留 ${TRASH_DAYS} 天，可還原</span></summary>
+    ${T.map(t => `<div class="trashitem"><div><b>${esc(t.name)}</b><span class="note">${esc(t.place || "尚未輸入地號")}・刪除於 ${esc(localTime(t.at))}・剩 ${left(t.at)} 天</span></div>
+      <button data-act="restore" data-id="${t.id}">還原</button><button class="warn" data-act="purge" data-id="${t.id}">永久刪除</button></div>`).join("")}</details>`;
+}
+
 // ---------- 案件列表 ----------
 function renderList() {
   const L = store.list();
@@ -116,8 +126,10 @@ function renderList() {
     ${cloudEnabled ? `<div id="cloudBox" class="cloudbox">${cloudBox()}</div>` : ""}
     <div class="list">${L.length ? L.map(c => `<div class="caseitem"><button class="ci-open" data-act="open" data-id="${c.id}"><b>${esc(c.name)}</b><span class="note">${esc(c.place || "尚未輸入地號")}${c.n != null ? `・${c.n} 戶` : ""}・更新 ${esc(localTime(c.updated))}</span></button>
       <button class="ci-more" data-act="case-menu" data-id="${c.id}" aria-label="${esc(c.name)} 的更多動作">⋯</button></div>`).join("") : `<p class="note">還沒有案件。</p>`}</div>
+    ${trashHtml()}
     <div class="seg" style="margin-top:12px"><button data-act="export">匯出全部（備份）</button><label style="margin:0"><input type="file" id="importFile" accept="application/json" hidden><span style="display:inline-block;border:1px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer">匯入備份</span></label></div>
     <p class="note">${cloudEnabled ? "登入雲端後，案件會自動同步到每一台裝置、全團隊共用；匯出備份可另外留存。" : "換電腦或手機時：在舊裝置按「匯出全部」，到新裝置按「匯入備份」。"}</p></div>`;
+  const tb = $("trashBox"); if (tb) tb.addEventListener("toggle", () => { A.trashOpen = tb.open; });
   const drop = $("drop");
   drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("on"); });
   drop.addEventListener("dragleave", () => drop.classList.remove("on"));
@@ -993,7 +1005,7 @@ document.addEventListener("click", async e => {
       const d = document.createElement("div"); d.className = "sheet-wrap"; d.id = "menu";
       d.innerHTML = `<div class="sheet" role="dialog" aria-label="案件動作"><p class="sheet-title">${esc(c.name)}</p>
         <button data-act="open" data-id="${c.id}">開啟</button><button data-act="dup" data-id="${c.id}">複製一份</button>
-        <button class="warn" data-act="del" data-id="${c.id}">刪除這個案件</button><button data-act="menu-close" class="ghost">取消</button></div>`;
+        <button class="warn" data-act="del" data-id="${c.id}">刪除這個案件（${TRASH_DAYS} 天內可還原）</button><button data-act="menu-close" class="ghost">取消</button></div>`;
       d.addEventListener("click", e => { if (e.target === d) closeMenu(); });
       document.body.appendChild(d); return;
     }
@@ -1012,7 +1024,9 @@ document.addEventListener("click", async e => {
     case "new-blank": openCase(newCase(S)); return;
     case "open": { const c = store.get(b.dataset.id); if (c) { A.tab = "site"; A.mode = "select"; A.cur = null; A.sels = []; A.lookupMsg = null; openCase(c); } return; }
     case "dup": { const c = store.get(b.dataset.id); if (c) { const d = JSON.parse(JSON.stringify(c)); d.id = newCase(S).id; d.name += "（複製）"; store.save(d); renderList(); } return; }
-    case "del": if (confirmDel(b)) { store.remove(b.dataset.id); renderList(); } return;
+    case "del": if (confirmDel(b)) { store.remove(b.dataset.id); closeMenu(); renderList(); toast(`已移到「最近刪除」，${TRASH_DAYS} 天內可還原`); } return;
+    case "restore": { const c = store.restore(b.dataset.id); renderList(); if (c) toast(`已還原「${c.name}」`); return; }
+    case "purge": if (confirmDel(b)) { store.purge(b.dataset.id); renderList(); toast("已永久刪除"); } return;
     case "export": { const blob = new Blob([JSON.stringify(store.exportAll(), null, 1)], { type: "application/json" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `建築評估備份-${new Date().toISOString().slice(0, 10)}.json`; a.click(); return; }
     case "export-json": await exportJson(); return;
     case "report": closeMenu(); await openReport(); return;
@@ -1221,5 +1235,6 @@ function render() {
 window.addEventListener("resize", () => { if (A.view === "case") drawPlan(); });
 window.addEventListener("hashchange", () => { if (!location.hash && A.view === "case") { A.view = "list"; A.C = null; render(); } });
 loadLaws().then(() => renderTop());
+store.expireTrash();
 render();
 initCloud({ store, onStatus: onCloudStatus, onRemote: onCloudRemote });

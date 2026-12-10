@@ -1,7 +1,9 @@
 // 雲端同步：案件自動存到 Firebase Firestore（collection "cases"），全團隊用公司共用 Google 帳號登入、共用案件。
 // 本機（localStorage）仍是主要存放處：離線照常使用，連線後以「更新時間」較新者為準雙向同步。
-// 刪除會留下「已刪除」記錄（deleted:true），讓其他裝置也一併移除。
+// 刪除：雲端標記 deleted:true 並保留內容 TRASH_DAYS 天（各裝置的「最近刪除」可還原）；
+// 永久刪除或過期後清掉內容（data:""），只留記錄讓其他裝置一併移除。
 import { FIREBASE_CONFIG } from "./firebase-config.js";
+import { TRASH_DAYS } from "./store.js";
 
 const SDK = "https://www.gstatic.com/firebasejs/10.12.2/";
 const MAX = 900000;   // Firestore 單筆上限 1 MiB，留點餘裕
@@ -50,8 +52,10 @@ export function createSync({ store, backend, onRemote = () => { }, onError = () 
     const d = docOf(id);
     if (d) try { await backend.put(d); } catch (e) { onError(e); }
   };
-  const pushDel = async (id, when) => {
-    try { await backend.put({ id, updated: when, by: who, deleted: true, data: "" }); store.clearTomb(id); } catch (e) { onError(e); }
+  const pushDel = async (id, when, keep = true) => {
+    const e = store.trash()[id];
+    const data = keep && e && e.C ? JSON.stringify(e.C) : "";
+    try { await backend.put({ id, name: (e && e.C && e.C.name) || "", updated: when, by: who, deleted: true, data: data.length > MAX ? "" : data }); store.clearTomb(id); } catch (err) { onError(err); }
   };
   const later = id => { clearTimeout(timers.get(id)); timers.set(id, setTimeout(() => push(id), delay)); };
   const apply = (docs, full) => {
@@ -60,12 +64,26 @@ export function createSync({ store, backend, onRemote = () => { }, onError = () 
     const byId = new Map(docs.map(d => [d.id, d]));
     const p = reconcile(local, docs, tomb, full);
     const changed = [];
+    const parse = d => { try { return d.data ? JSON.parse(d.data) : null; } catch { return null; } };
     for (const id of p.toLocal) {
-      const d = byId.get(id);
-      try { const C = JSON.parse(d.data); C.updated = d.updated; if (store.putLocal(C, d.n != null ? { n: d.n } : {})) changed.push(id); } catch (e) { onError(e); }
+      const d = byId.get(id), C = parse(d);
+      if (C) { C.updated = d.updated; if (store.putLocal(C, d.n != null ? { n: d.n } : {})) { store.trashDrop(id); changed.push(id); } }
     }
-    for (const id of p.delLocal) { store.removeLocal(id); changed.push(id); }
+    for (const id of p.delLocal) {
+      const d = byId.get(id);
+      store.trashPut(id, d.updated, store.get(id) || parse(d), true);
+      store.removeLocal(id); changed.push(id);
+    }
     for (const id of p.clearTomb) store.clearTomb(id);
+    // 最近刪除：跟著雲端（別台刪的放進來、永久刪除的拿掉、過期的清內容）
+    const cut = new Date(Date.now() - TRASH_DAYS * 864e5).toISOString();
+    for (const d of docs) {
+      if (!d.deleted || local[d.id] > d.updated) continue;
+      const e = store.trash()[d.id];
+      if (!d.data) { if (e && e.synced) { store.trashDrop(d.id); changed.push(d.id); } }
+      else if (d.updated < cut) { if (full) pushDel(d.id, d.updated, false); }
+      else if (!e || !e.C) { store.trashPut(d.id, d.updated, parse(d), true); changed.push(d.id); }
+    }
     for (const id of p.delRemote) pushDel(id, tomb[id]);
     for (const id of p.toRemote) push(id);
     if (changed.length) onRemote(changed);
@@ -73,11 +91,12 @@ export function createSync({ store, backend, onRemote = () => { }, onError = () 
   };
   store.hooks.save = later;
   store.hooks.remove = id => { clearTimeout(timers.get(id)); timers.delete(id); pushDel(id, store.tombs()[id]); };
+  store.hooks.purge = (id, at) => pushDel(id, at, false);
   const stop = backend.listen(apply);
   return {
     apply,
     flush() { for (const id of [...timers.keys()]) { clearTimeout(timers.get(id)); push(id); } },
-    stop() { this.flush(); store.hooks.save = store.hooks.remove = null; if (stop) stop(); }
+    stop() { this.flush(); store.hooks.save = store.hooks.remove = store.hooks.purge = null; if (stop) stop(); }
   };
 }
 
