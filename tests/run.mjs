@@ -424,8 +424,20 @@ console.log("雲端同步（模擬雲端）");
   ok("只打開案件：不改更新時間、不上傳", cloud.get(C.id).updated === before && store.list()[0].n === 3);
   // 刪除 → 雲端留刪除記錄，另一台也移除
   store.remove(C.id); await sleep(20);
-  ok("刪除：雲端標記已刪除、本機刪除記錄清掉", cloud.get(C.id).deleted === true && !store.get(C.id) && !(C.id in store.tombs()));
-  sB.stop(); delete globalThis.localStorage;
+  ok("刪除：雲端標記已刪除並保留內容、本機移到最近刪除", cloud.get(C.id).deleted === true && JSON.parse(cloud.get(C.id).data).name === "同事改名" && !store.get(C.id) && !(C.id in store.tombs()) && store.trashList()[0].id === C.id);
+  // 另一台裝置（清空本機）登入：看得到最近刪除
+  sB.stop(); mem.clear(); subs.length = 0;
+  const sC = createSync({ store, backend, delay: 5 });
+  ok("新裝置：最近刪除也同步過來", !store.get(C.id) && store.trashList().length === 1 && store.trashList()[0].name === "同事改名");
+  store.restore(C.id); await sleep(20);
+  ok("還原：回到案件列表、雲端恢復", store.get(C.id) && store.trashList().length === 0 && cloud.get(C.id).deleted === false);
+  store.remove(C.id); await sleep(20); store.purge(C.id); await sleep(20);
+  ok("永久刪除：雲端清掉內容、最近刪除清空", cloud.get(C.id).deleted === true && cloud.get(C.id).data === "" && store.trashList().length === 0);
+  // 別台永久刪除 → 這台的最近刪除也拿掉
+  const E = newCase(S, "過期測試"); store.save(E); await sleep(20); store.remove(E.id); await sleep(20);
+  ok("超過 30 天自動清掉", store.expireTrash(Date.now() + 31 * 864e5).includes(E.id) && store.trashList().length === 0);
+
+  sC.stop(); delete globalThis.localStorage;
 }
 
 // 選擇性：直接讀 PDF
