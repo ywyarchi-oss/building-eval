@@ -57,6 +57,7 @@ label{font-size:13px;color:var(--mute);display:block;margin-bottom:3px}
 .tag{font-size:11px;font-weight:400;padding:2px 8px;border-radius:999px;background:var(--panel);color:var(--mute)}
 .tag.auto{background:color-mix(in srgb,var(--yel) 25%,transparent);color:var(--amb)}
 .tag.ok{background:color-mix(in srgb,var(--ok) 15%,transparent);color:var(--ok)}
+.cloudbox{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 10px}.cloudbox button{padding:6px 12px}
 .g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}
 .g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 12px}
 .row{display:grid;grid-template-columns:110px minmax(0,1fr) auto;gap:10px;align-items:center;margin:8px 0}
