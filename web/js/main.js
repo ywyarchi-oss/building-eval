@@ -1193,7 +1193,7 @@ async function doLookup() {
   if (r.regArea) { const p = C.parcels.find(q => q.no === no); if (p && !p.regArea) p.regArea = r.regArea; }
   let html = `地號定位成功（${lat.toFixed(5)}, ${lon.toFixed(5)}）${r.regArea ? `，登記面積 ${f2(r.regArea)} m²` : ""}。`;
   const nu = r.nonurban;
-  const z = nu ? { ok: true, urban: false, skip: true } : await findZone(s.county, lon, lat, S.proxyUrl);
+  const z = nu ? { ok: true, urban: false, skip: true } : await findZone(s.county, lon, lat, S.proxyUrl, r.rings);
   if (nu) {
     s.zoneType = "nonurban"; s.zone = nu.landUse || s.zone; s.planArea = "";
     const d = S.zoneDefaults.nonurban[nu.landUse];
@@ -1204,7 +1204,11 @@ async function doLookup() {
     s.zoneType = "urban"; if (z.zone) s.zone = String(z.zone); if (z.plan) s.planArea = String(z.plan);
     if (z.bc) s.bc = parseFloat(z.bc); if (z.far) s.far = parseFloat(z.far);
     if (!z.bc || !z.far) { const pa = findPlan(s.county, s.planArea, S.planAreas || []); const d = pa && pa.zones[s.zone] || S.zoneDefaults.urban[s.zone]; if (d) { if (!z.bc) s.bc = d[0]; if (!z.far) s.far = d[1]; } }
-    html += `<br>使用分區：<b>${esc(z.zone)}</b>${z.plan ? `（${esc(z.plan)}）` : ""}${z.bc ? `，建蔽 ${esc(z.bc)}` : ""}${z.far ? `，容積 ${esc(z.far)}` : ""}。<details><summary>原始資料</summary><pre style="white-space:pre-wrap;font-size:12px">${esc(JSON.stringify(z.attrs, null, 1))}</pre></details>`;
+    const mix = (z.shares || []).filter((e, i) => i > 0 && e.pct >= 3);
+    html += `<br>使用分區：<b>${esc(z.zone)}</b>${z.shares ? `（約占地號 ${z.shares[0].pct}%）` : ""}${z.plan ? `（${esc(z.plan)}）` : ""}${z.bc ? `，建蔽 ${esc(z.bc)}` : ""}${z.far ? `，容積 ${esc(z.far)}` : ""}。`;
+    if (mix.length || z.outside >= 3) html += `<br><b>⚠ 地號跨分區</b>：${mix.map(e => `${esc(e.zone)} 約 ${e.pct}%`).concat(z.outside >= 3 ? [`分區圖外 約 ${z.outside}%`] : []).join("、")}。若含道路用地等公共設施用地，該部分不能建築，請以土地使用分區證明核對。`;
+    if (z.single) html += `<br>（只用地號中心一點查詢，地號細長或不規則時可能落到隔壁分區）`;
+    html += `<details><summary>原始資料</summary><pre style="white-space:pre-wrap;font-size:12px">${esc(JSON.stringify(z.attrs, null, 1))}</pre></details>`;
   } else if (z.ok && !z.skip) { s.zoneType = "nonurban"; html += `<br>${esc(z.why)}，請手動選擇使用分區與使用地類別。`; }
   else if (!z.ok) html += `<br>分區查詢：${esc(z.why)}`;
   s.lookup = { at: new Date().toISOString(), src: r.source }; s.confirmed = false;

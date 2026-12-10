@@ -3,6 +3,8 @@
 // 結果一律標示「自動查得，待確認」；查不到時改手動輸入並提供連結
 // ⚠ 第一次部署後要實測：各縣市服務可能改版、擋跨網域（CORS）；擋的話在設定頁填入代理網址（worker/）
 
+import { inside, distSeg, centroid } from "./geom.js";
+
 export const SOURCES = {
   "彰化縣": {
     // 縣府防火牆會擋 query?where=…（2026-12-01 實測），改用 find：以 8 碼地號找全縣同號土地，再比對地段
@@ -64,7 +66,8 @@ const pickSection = (list, src, sec, town) => {
   if (c.length > 1 && town) c = c.filter(f => norm(f.attributes[src.townField]).includes(town));
   return c[0] || null;
 };
-const ringsCenter = rings => { const r = (rings || [])[0] || []; return r.length ? r.reduce((s, p) => [s[0] + p[0] / r.length, s[1] + p[1] / r.length], [0, 0]) : null; };
+// 地號中心：用面積形心（頂點平均會偏向頂點密集的那一側，例如弧形路邊）
+const ringsCenter = rings => { const r = (rings || [])[0] || []; return r.length ? centroid(r) : null; };
 
 export async function findParcel({ county, town, section, landno }, proxy) {
   const src = SOURCES[county];
@@ -96,9 +99,67 @@ export async function findParcel({ county, town, section, landno }, proxy) {
   return { ok: false, why: "查無此地號（地段名稱或地號格式可能不同）" };
 }
 
-export async function findZone(county, lon, lat, proxy) {
+// 地號範圍內取樣點：經緯度換成公尺後打格網，只取在地號內、離邊界 ≥ inset 公尺的點
+// （地籍圖與分區圖常有 1～2 m 誤差，邊緣的點容易落到隔壁的道路）
+export function samplePoints(rings, n = 24, inset = 1.5) {
+  const R = (rings || [])[0] || [];
+  if (R.length < 3) return [];
+  const lat0 = R.reduce((s, p) => s + p[1], 0) / R.length, kx = 111320 * Math.cos(lat0 * Math.PI / 180), ky = 110574;
+  const M = R.map(p => [p[0] * kx, p[1] * ky]);
+  const xs = M.map(p => p[0]), ys = M.map(p => p[1]);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const step = Math.max(x1 - x0, y1 - y0) / n;
+  const near = q => M.some((a, i) => distSeg(q, a, M[(i + 1) % M.length]) < inset);
+  const out = [], loose = [];
+  for (let x = x0 + step / 2; x < x1; x += step) for (let y = y0 + step / 2; y < y1; y += step) {
+    const q = [x, y];
+    if (!inside(q, M)) continue;
+    (near(q) ? loose : out).push([x / kx, y / ky]);
+  }
+  return out.length >= 3 ? out : out.concat(loose);   // 很窄的地號：邊緣點也用
+}
+
+// 各分區占地號的比例：features = [{ attrs, rings }]（rings 為經緯度），回傳依比例排序
+export function zoneShares(points, features, nameOf) {
+  if (!points.length) return [];
+  const cnt = new Map();
+  for (const q of points) {
+    const f = features.find(f => (f.rings || []).reduce((c, r) => inside(q, r) ? !c : c, false));
+    const k = f ? nameOf(f.attrs) || "（未命名）" : null;
+    if (k === null) continue;
+    const e = cnt.get(k) || { zone: k, n: 0, attrs: f.attrs };
+    e.n++; cnt.set(k, e);
+  }
+  return [...cnt.values()].map(e => ({ zone: e.zone, pct: Math.round(e.n / points.length * 100), attrs: e.attrs })).sort((a, b) => b.pct - a.pct);
+}
+
+// 使用分區：有地號範圍時，抓範圍內所有分區圖形，依面積比例判定（不再只看一個點）
+export async function findZone(county, lon, lat, proxy, rings) {
   const src = SOURCES[county];
   if (!src) return { ok: false, why: `${county || "此縣市"}尚未串接分區查詢` };
+  const pts = samplePoints(rings);
+  const pack = (a, extra = {}) => {
+    const pick = re => { const k = Object.keys(a).find(k => re.test(k)); return k ? a[k] : null; };
+    return { ok: true, urban: true, zone: src.zoneName(a), bc: pick(/建蔽/), far: pick(/容積率|容積$/), plan: pick(/計畫|PLAN/i), attrs: a, ...extra };
+  };
+  if (pts.length) {
+    const R = rings[0], xs = R.map(p => p[0]), ys = R.map(p => p[1]);
+    const env = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)].join(",");
+    const url = src.identify
+      ? `${src.identify}?geometry=${env}&geometryType=esriGeometryEnvelope&sr=4326&layers=all:${src.identifyLayer}&tolerance=0&mapExtent=${env}&imageDisplay=400,400,96&returnGeometry=true&f=json`
+      : `${src.zone}?geometry=${env}&geometryType=esriGeometryEnvelope&inSR=4326&outSR=4326&spatialRel=esriSpatialRelIntersects&outFields=*&returnGeometry=true&f=json`;
+    try {
+      const j = await get(url, proxy);
+      const feats = (j.results || j.features || []).map(f => ({ attrs: f.attributes, rings: f.geometry && f.geometry.rings }));
+      if (feats.some(f => f.rings && f.rings.length)) {
+        const sh = zoneShares(pts, feats, src.zoneName);
+        if (!sh.length) return { ok: true, urban: false, why: "此位置不在都市計畫分區圖內，可能是非都市土地" };
+        const inPlan = sh.reduce((s, e) => s + e.pct, 0);
+        return pack(sh[0].attrs, { shares: sh.map(({ zone, pct }) => ({ zone, pct })), outside: Math.max(0, 100 - inPlan), source: (src.identify || src.zone) });
+      }
+    } catch (e) { /* 改用單點查詢 */ }
+  }
+  // 沒有地號範圍（或服務不給圖形）：退回單點查詢
   const d = 0.0005;
   const url = src.identify
     ? `${src.identify}?geometry=${lon},${lat}&geometryType=esriGeometryPoint&sr=4326&layers=all:${src.identifyLayer}&tolerance=0&mapExtent=${lon - d},${lat - d},${lon + d},${lat + d}&imageDisplay=400,400,96&returnGeometry=false&f=json`
@@ -107,8 +168,7 @@ export async function findZone(county, lon, lat, proxy) {
     const j = await get(url, proxy);
     const f = (j.results || j.features || [])[0];
     if (!f) return { ok: true, urban: false, why: "此位置不在都市計畫分區圖內，可能是非都市土地" };
-    const a = f.attributes, pick = re => { const k = Object.keys(a).find(k => re.test(k)); return k ? a[k] : null; };
-    return { ok: true, urban: true, zone: src.zoneName(a), bc: pick(/建蔽/), far: pick(/容積率|容積$/), plan: pick(/計畫|PLAN/i), attrs: a, source: src.zone.replace(/\/query$/, "") };
+    return pack(f.attributes, { single: true, source: src.zone.replace(/\/query$/, "") });
   } catch (e) { return { ok: false, why: "連線失敗（" + e.message + "）", err: true }; }
 }
 

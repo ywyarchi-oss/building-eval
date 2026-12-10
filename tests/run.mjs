@@ -448,6 +448,29 @@ console.log("雲端同步（模擬雲端）");
   sC.stop(); delete globalThis.localStorage;
 }
 
+console.log("使用分區：依地號範圍面積比例判定");
+{
+  const { findZone, samplePoints } = await import("../web/js/lookup.js");
+  // 細長梯形地號（約 20 m × 90 m），西側邊界有一段很多點的弧線（頂點平均會偏向西側）；西側約 6 m 是道路用地
+  const kx = 111320 * Math.cos(23.896 * Math.PI / 180), ky = 110574, o = [120.586, 23.896];
+  const ll = ([x, y]) => [o[0] + x / kx, o[1] + y / ky];
+  const west = Array.from({ length: 40 }, (_, i) => [3 + Math.sin(i / 39 * Math.PI) * 1.5, 90 - i * 90 / 39]);
+  const parcel = [ll([0, 0]), ll([22, 0]), ll([18, 90]), ...west.map(ll)];
+  const road = [ll([-10, -5]), ll([6, -5]), ll([6, 95]), ll([-10, 95])];
+  const res = [ll([6, -5]), ll([40, -5]), ll([40, 95]), ll([6, 95])];
+  const oldCenter = parcel.reduce((s, p) => [s[0] + p[0] / parcel.length, s[1] + p[1] / parcel.length], [0, 0]);
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async u => ({ ok: true, json: async () => /esriGeometryEnvelope/.test(u)
+    ? { results: [{ attributes: { ZONENAME: "道路用地" }, geometry: { rings: [road] } }, { attributes: { ZONENAME: "住宅區", 建蔽率: "60%" }, geometry: { rings: [res] } }] }
+    : { results: [{ attributes: { ZONENAME: ((oldCenter[0] - o[0]) * kx < 6) ? "道路用地" : "住宅區" } }] } });
+  const old = await findZone("彰化縣", oldCenter[0], oldCenter[1], "");
+  const z = await findZone("彰化縣", oldCenter[0], oldCenter[1], "", [parcel]);
+  globalThis.fetch = realFetch;
+  ok("舊做法（頂點平均單點）會落在道路用地", old.zone === "道路用地" && old.single);
+  ok("新做法：依面積判定為住宅區，並列出跨分區比例", z.zone === "住宅區" && z.shares[0].pct >= 80 && z.shares.some(e => e.zone === "道路用地" && e.pct > 0 && e.pct < 20) && !z.single, JSON.stringify(z.shares));
+  ok("取樣點都在地號內", samplePoints([parcel]).length > 20);
+}
+
 // 選擇性：直接讀 PDF
 const pdfDir = path.join(DIR, "pdf");
 const pdfjsPath = process.env.PDFJS || ["node_modules/pdfjs-dist/legacy/build/pdf.mjs", "/opt/npm-tools/node_modules/pdfjs-dist/legacy/build/pdf.mjs"].map(p => path.resolve(p)).find(p => fs.existsSync(p));
