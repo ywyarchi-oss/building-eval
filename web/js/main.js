@@ -672,6 +672,7 @@ function tabLay() {
     </div>
     </details>
   </div>
+  ${savedCard()}
   <div class="card"><h3>方案比較</h3>
     <p class="note">系統用每種配置方式（沿建築線、內通路${(A.C.layout.paths || []).length ? "、手畫通路" : ""}）× 車位方式 × 面寬（${S.unit.wMin}～${S.unit.wMax} m 取樣）× 3／4 層試排，依「法規全部符合 → 利潤」排序；每種配置方式至少列出最好的 2 個。</p>
     <button class="pri" data-act="opts" ${A.optsBusy ? "disabled" : ""}>${A.optsBusy ? "計算中…" : "產生方案比較"}</button>
@@ -696,6 +697,54 @@ LIVE.layMsg = () => {
     ${ind ? `<br>一樓扣除車位後室內約剩 <b>${f2(left)} m²</b>。` : ""}
     ${A.C.layout.unitMode === "count" && U.length < +L.count ? `<br><span class="ng">只排得下 ${U.length} 戶</span>` : ""}</p>`;
 };
+// ---------- 已存的配置方案（同一案件內存多個「配置」分頁的設定，隨時切換回來看） ----------
+const clone = o => JSON.parse(JSON.stringify(o));
+const sameLay = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const SV_MEMO = new Map();
+function savedCalc(L) {
+  const k = A.C.id + "|" + A.C.updated + "|" + JSON.stringify(L);
+  if (!SV_MEMO.has(k)) { if (SV_MEMO.size > 40) SV_MEMO.clear(); try { SV_MEMO.set(k, compute({ ...A.C, layout: clone(L) }, S)); } catch { SV_MEMO.set(k, null); } }
+  return SV_MEMO.get(k);
+}
+function miniPlan(R, id) {
+  const P = A.C.parcels.filter(p => p.role !== "ignore");
+  if (!P.length) return "";
+  const [x0, y0, x1, y1] = G.bbox(P.flatMap(p => p.poly)), m = Math.max(x1 - x0, y1 - y0) * .04 + 1;
+  const pt = p => `${(+p[0]).toFixed(1)},${(+p[1]).toFixed(1)}`, pg = (Q, a) => `<polygon points="${Q.map(pt).join(" ")}" ${a}/>`;
+  const sw = Math.max(x1 - x0, y1 - y0) / 160;
+  let s = `<defs><clipPath id="${id}">${P.map(p => pg(p.poly, "")).join("")}</clipPath></defs>`;
+  s += P.map(p => pg(p.poly, `fill="color-mix(in srgb,var(--grn) 7%,transparent)" stroke="none"`)).join("");
+  if (R && R.ok) {
+    s += `<g clip-path="url(#${id})">${R.zones.filter(z => ["road", "access", "path"].includes(z.type)).map(z => pg(z.poly, `fill="color-mix(in srgb,var(--yel) 65%,transparent)" stroke="none"`)).join("")}</g>`;
+    s += R.units.map(u => pg(u.bld, `fill="color-mix(in srgb,var(--blu) 25%,transparent)" stroke="var(--blu)" stroke-width="${sw}"`)).join("");
+  }
+  s += P.map(p => pg(p.poly, `fill="none" stroke="var(--grn)" stroke-width="${sw * 1.6}" stroke-linejoin="round"`)).join("");
+  return `<svg class="sv-mini" viewBox="${x0 - m} ${y0 - m} ${x1 - x0 + 2 * m} ${y1 - y0 + 2 * m}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${s}</svg>`;
+}
+function savedStats(R, L) {
+  if (!R || !R.ok || !R.n) return `<p class="note">排不下</p>`;
+  const fin = R.fin || {}, mid = fin.cost != null ? (fin.profitLo + fin.profitHi) / 2 : null, bad = R.checks.filter(c => c.ok === false).length;
+  const w = R.res && R.res.w ? +R.res.w : +L.w;
+  return `<dl class="o-stats"><div><dt>戶數</dt><dd>${R.n} 戶</dd></div><div><dt>總建坪</dt><dd>${f2(ping(R.floorTotal))} 坪</dd></div><div><dt>面寬</dt><dd>${f2(w)} m</dd></div><div><dt>樓層</dt><dd>${L.floors} 層</dd></div><div><dt>利潤中位</dt><dd${mid < 0 ? ' class="ng"' : ""}>${mid == null ? "—" : f0(mid) + " 萬"}</dd></div><div><dt>法規</dt><dd>${bad ? `<span class="ng">${bad} 項不符</span>` : "符合"}</dd></div></dl>
+    <p class="note">${esc(planName(R.res.plan, R.res.alsoA).replace(/（.*）/, ""))}・${PARK[R.res.mode] ? esc(PARK[R.res.mode].label) : ""}</p>`;
+}
+function savedCard() {
+  const C = A.C, list = C.saved || [], cur = C.layout;
+  const prev = C.savedPrev && !list.some(v => sameLay(v.layout, C.savedPrev.layout)) && !sameLay(C.savedPrev.layout, cur) ? C.savedPrev : null;
+  const isSaved = list.some(v => sameLay(v.layout, cur));
+  return `<div class="card"><h3>已存的配置方案${list.length ? `（${list.length}）` : ""}</h3>
+    <p class="note">把目前「配置」分頁的設定（配置方式、面寬、樓層、車位、手畫通路等）存起來，改出下一個方案後可以切換回來比較。數字用目前的基地、建築線與財務設定即時計算。</p>
+    <button class="pri" data-act="sv-add" ${isSaved ? "disabled" : ""}>${isSaved ? "目前的配置已存過" : "＋ 把目前配置存成新方案"}</button>
+    ${prev ? `<p class="msg mid">切換前的配置還沒存（${esc(localTime(prev.at))}）：<button data-act="sv-back">切回去</button> <button data-act="sv-keep">存成方案</button></p>` : ""}
+    ${list.length ? `<ol class="opts saved">${list.map((v, i) => { const on = sameLay(v.layout, cur), R = savedCalc(v.layout); return `<li class="opt${on ? " best" : ""}">
+      <div class="sv-top">${miniPlan(R, "svc" + i)}<div class="sv-body">
+        <div class="sv-name"><input class="sv-name-in" data-i="${i}" value="${esc(v.name)}" aria-label="方案名稱">${on ? `<span class="tag ok">目前</span>` : ""}</div>
+        <p class="note">存於 ${esc(localTime(v.at))}</p>
+        ${savedStats(R, v.layout)}</div></div>
+      <div class="sv-acts">${on ? "" : `<button class="pri" data-act="sv-load" data-i="${i}">切換到這個方案</button>`}${on ? "" : `<button data-act="sv-update" data-i="${i}">用目前配置覆蓋</button>`}<button class="warn" data-act="sv-del" data-i="${i}">刪除</button></div></li>`; }).join("")}</ol>` : ""}
+  </div>`;
+}
+
 function optsTable() {
   if (!A.opts) return "";
   if (!A.opts.length) return `<p class="note">沒有排得下的方案。</p>`;
@@ -1107,6 +1156,23 @@ document.addEventListener("click", async e => {
       return;
     }
     case "opts": await runOptions(); return;
+    case "sv-add": case "sv-keep": {
+      C.saved = C.saved || [];
+      const L = act === "sv-keep" ? C.savedPrev.layout : C.layout;
+      const used = new Set(C.saved.map(v => v.name)); let k = 0; while (used.has("方案 " + String.fromCharCode(65 + k % 26) + (k >= 26 ? Math.floor(k / 26) + 1 : ""))) k++;
+      const name = "方案 " + String.fromCharCode(65 + k % 26) + (k >= 26 ? Math.floor(k / 26) + 1 : "");
+      C.saved.push({ id: "s" + Date.now().toString(36), name, at: new Date().toISOString(), layout: clone(L) });
+      if (act === "sv-keep") C.savedPrev = null;
+      changed(true); toast(`已存成「${name}」，可在下方改名`); return;
+    }
+    case "sv-load": {
+      const v = C.saved[+b.dataset.i]; if (!v) return;
+      if (!C.saved.some(x => sameLay(x.layout, C.layout))) C.savedPrev = { at: new Date().toISOString(), layout: clone(C.layout) };
+      C.layout = clone(v.layout); changed(true); toast(`已切換到「${v.name}」`); return;
+    }
+    case "sv-back": { if (!C.savedPrev) return; const L = C.savedPrev.layout; C.savedPrev = C.saved.some(x => sameLay(x.layout, C.layout)) ? null : { at: new Date().toISOString(), layout: clone(C.layout) }; C.layout = clone(L); changed(true); toast("已切回切換前的配置"); return; }
+    case "sv-update": { const v = C.saved[+b.dataset.i]; if (!v || sameLay(v.layout, C.layout)) return; if (!confirmDel(b)) return; v.layout = clone(C.layout); v.at = new Date().toISOString(); changed(true); toast(`已用目前配置覆蓋「${v.name}」`); return; }
+    case "sv-del": { if (!confirmDel(b)) return; const [v] = C.saved.splice(+b.dataset.i, 1); changed(true); toast(`已刪除「${v.name}」`); return; }
     case "opt-apply": { const o = A.opts[+b.dataset.i]; Object.assign(C.layout, { park: o.park, w: o.w, floors: o.floors, unitMode: "width", plan: ["A", "B", "D"].includes(o.plan) ? o.plan : C.layout.plan, alsoA: o.alsoA ? 1 : 0 }); changed(true); toast("已套用方案"); return; }
     case "fin-add": C.finance.items.push({ id: "i" + Date.now().toString(36), name: "新項目", method: "fixed", amount: 0 }); changed(true); return;
     case "fin-add-pocket": C.finance.items.push(b.dataset.v === "buy" ? { id: "acc" + Date.now().toString(36), name: "通路土地取得費", method: "fixed", amount: 0 } : { id: "rent" + Date.now().toString(36), name: "通路租金（年租 × 年數）", method: "fixed", amount: 0 }); changed(true); return;
@@ -1130,6 +1196,7 @@ function confirmDel(b) {
 document.addEventListener("change", e => {
   const t = e.target;
   if (t.id === "caseName" && A.C) { A.C.name = t.value; changed(); return; }
+  if (t.classList.contains("sv-name-in") && A.C) { const v = (A.C.saved || [])[+t.dataset.i]; if (v) { v.name = t.value.trim() || v.name; changed(); } return; }
   if (t.id === "pdfIn" && t.files[0]) { loadPdfInto(A.C, t.files[0]).then(() => changed(true)); return; }
   if (t.dataset.act === "mk-pick") { const id = t.dataset.id, p = A.C.market.picks; if (t.checked) p.push(id); else p.splice(p.indexOf(id), 1); changed(); return; }
   if (t.dataset.s) { let v = t.value; v = v === "true" ? true : v === "false" ? false : num(v); setPath(S, t.dataset.s, v); store.saveSettings(S); toast("已儲存設定"); return; }
