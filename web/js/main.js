@@ -3,7 +3,7 @@ import * as G from "./geom.js";
 import { compute, newCase, PARK, PLAN, planName, ROLE, optionCombos, optionRow, rankOptions, linePts, pathNormal, shiftPath, pathAnchors, optimizePaths } from "./engine.js";
 import { parseCadastralPdf, edgeNeighbors, renderPageImage } from "./cadastral.js";
 import { store, TRASH_DAYS } from "./store.js";
-import { cloudEnabled, cloudState, initCloud, cloudSignIn, cloudSignOut } from "./cloud.js";
+import { cloudEnabled, cloudState, initCloud, cloudSignIn, cloudSignOut, listGuestCases, getGuests, setGuests } from "./cloud.js";
 import { DEFAULT_SETTINGS } from "./settings.js";
 import { findParcel, findZone, findAdmin, MANUAL_LINKS } from "./lookup.js";
 import { pick as pickMarket, COUNTY_CODE, rocText } from "./market.js";
@@ -85,14 +85,48 @@ function cloudBox() {
   const out = c.user ? `<button data-act="cloud-out">登出</button>` : "";
   switch (c.status) {
     case "loading": return `<span class="tag">雲端連線中…</span>`;
-    case "signedout": return `<span class="tag auto">尚未登入雲端：案件只存在這台裝置</span><button class="pri" data-act="cloud-in">用公司 Google 帳號登入</button>`;
+    case "signedout": return `<span class="tag auto">尚未登入雲端：案件只存在這台裝置</span><button class="pri" data-act="cloud-in">用 Google 帳號登入</button><span class="note">事務所請用公司帳號；訪客用自己的帳號（需先由事務所開通）</span>`;
     case "syncing": return `<span class="tag">同步中…</span>${who}`;
-    case "ok": return `<span class="tag ok">☁ 已同步（全團隊共用）</span>${who}${out}`;
+    case "ok": return c.role === "guest" ? `<span class="tag ok">☁ 已同步（訪客：你的案件只有你和事務所看得到）</span>${who}${out}` : `<span class="tag ok">☁ 已同步（全團隊共用）</span>${who}${out}`;
     case "denied": return `<span class="tag auto">${esc(c.msg)}</span>${who}${out}`;
     default: return `<span class="tag auto">${esc(c.msg || "雲端同步發生問題")}</span>${who}${c.user ? out : `<button data-act="cloud-in">重新登入</button>`}`;
   }
 }
-function onCloudStatus() { const b = $("cloudBox"); if (b) b.innerHTML = cloudBox(); }
+function onCloudStatus() {
+  const b = $("cloudBox"); if (b) b.innerHTML = cloudBox();
+  const g = $("guestBox"); if (g) g.outerHTML = guestHtml();
+  else if (b && isTeamOk()) b.insertAdjacentHTML("afterend", guestHtml());
+  if (A.view === "settings") { const k = $("guestAdmin"); if (k) k.outerHTML = guestAdminHtml(); }
+}
+document.addEventListener("toggle", e => { if (e.target.id === "guestBox") { A.gcOpen = e.target.open; if (A.gcOpen && !A.gc) loadGuestCases(); } }, true);
+const isTeamOk = () => { const c = cloudState(); return c.status === "ok" && c.role === "team"; };
+
+// ---------- 訪客案件（事務所只讀）與訪客名單 ----------
+function guestHtml() {
+  if (!isTeamOk()) return `<div id="guestBox"></div>`;
+  const G = A.gc || {};
+  const by = {};
+  (G.list || []).forEach(d => { const k = d.by || d.uid; (by[k] = by[k] || { name: d.byName, email: d.by, list: [] }).list.push(d); });
+  return `<details class="trash" id="guestBox"${A.gcOpen ? " open" : ""}><summary>訪客的案件${G.list ? `（${G.list.length}）` : ""}<span class="note">只能看，不會改到訪客的資料；需要時複製一份到我們的案件</span></summary>
+    ${G.busy ? `<p class="note">載入中…</p>` : G.err ? `<p class="msg bad">${esc(G.err)}</p>` : !G.list ? "" : !G.list.length ? `<p class="note">目前沒有訪客案件。</p>` :
+      Object.values(by).map(g => `<p style="margin:10px 0 4px"><b>${esc(g.name || g.email)}</b> <span class="note">${esc(g.email || "")}・${g.list.length} 件</span></p>` + g.list.map(d => `<div class="trashitem"><div><b>${esc(d.name)}</b><span class="note">${esc(d.place || "尚未輸入地號")}${d.n ? `・${d.n} 戶` : ""}・更新 ${esc(localTime(d.updated))}</span></div>
+        <button data-act="gc-copy" data-u="${esc(d.uid)}" data-id="${esc(d.id)}">複製到我們的案件</button><button data-act="gc-json" data-u="${esc(d.uid)}" data-id="${esc(d.id)}">下載</button></div>`).join("")).join("")}
+    <button data-act="gc-load" style="margin-top:8px">${G.list ? "重新整理" : "載入訪客案件"}</button></details>`;
+}
+async function loadGuestCases() {
+  A.gc = { ...(A.gc || {}), busy: true, err: "" }; onCloudStatus();
+  try { A.gc = { list: await listGuestCases() }; }
+  catch (e) { A.gc = { err: e.code === "permission-denied" ? "雲端規則還沒更新：請依說明把 Firestore 規則換成新版" : "載入失敗：" + (e.message || e) }; }
+  onCloudStatus();
+}
+function guestAdminHtml() {
+  if (!isTeamOk()) return `<div id="guestAdmin"></div>`;
+  const G = A.guests;
+  return `<div class="card" id="guestAdmin"><h3>訪客名單</h3>
+    <p class="note">名單裡的 Google 帳號可以登入使用系統；他們的案件存在各自的訪客區，只有本人與事務所看得到，訪客看不到、也改不到事務所的案件。從名單移除後，對方就不能再同步（已存在雲端的訪客案件仍保留）。</p>
+    ${G == null ? `<button data-act="gu-load">載入名單</button>` : `${G.length ? `<ul class="glist">${G.map((e, i) => `<li><span>${esc(e)}</span><button class="warn" data-act="gu-del" data-i="${i}">移除</button></li>`).join("")}</ul>` : `<p class="note">目前沒有訪客。</p>`}
+    <div class="seg"><input id="guNew" type="email" placeholder="訪客的 Google 帳號 email" style="flex:1;min-width:220px"><button class="pri" data-act="gu-add">加入</button></div>`}</div>`;
+}
 function onCloudRemote(ids) {
   if (A.view === "list") return renderList();
   if (A.view !== "case" || !A.C || !ids.includes(A.C.id)) return;
@@ -123,7 +157,7 @@ function renderList() {
     <button data-act="new-blank" style="margin-left:6px">不用謄本，先建空白案件</button></div>
     <p class="note">系統直接讀取電子謄本的向量地界與地號，著色的宗地會自動成為基地。</p></div>
   <div class="card"><h3>案件（${L.length}）${cloudEnabled ? "" : `<span class="tag">只存在這台裝置</span>`}</h3>
-    ${cloudEnabled ? `<div id="cloudBox" class="cloudbox">${cloudBox()}</div>` : ""}
+    ${cloudEnabled ? `<div id="cloudBox" class="cloudbox">${cloudBox()}</div>${guestHtml()}` : ""}
     <div class="list">${L.length ? L.map(c => `<div class="caseitem"><button class="ci-open" data-act="open" data-id="${c.id}"><b>${esc(c.name)}</b><span class="note">${esc(c.place || "尚未輸入地號")}${c.n != null ? `・${c.n} 戶` : ""}・更新 ${esc(localTime(c.updated))}</span></button>
       <button class="ci-more" data-act="case-menu" data-id="${c.id}" aria-label="${esc(c.name)} 的更多動作">⋯</button></div>`).join("") : `<p class="note">還沒有案件。</p>`}</div>
     ${trashHtml()}
@@ -1012,6 +1046,7 @@ function renderSettings() {
     <label>縣市規定</label><textarea id="jsCounties" rows="8" style="font-family:monospace;font-size:13px">${esc(JSON.stringify(s.counties, null, 1))}</textarea>
     <label style="margin-top:8px">自訂都市計畫區範本（內建 ${PLAN_AREAS.length} 個彰化縣、臺中市範本以外；名稱相同時以內建為準）</label><textarea id="jsPlans" rows="8" style="font-family:monospace;font-size:13px">${esc(JSON.stringify(s.planAreas, null, 1))}</textarea>
     <div class="seg" style="margin-top:8px"><button class="pri" data-act="set-json">儲存進階設定</button><button class="warn" data-act="set-reset">全部恢復預設值</button></div></div>
+  ${guestAdminHtml()}
   <div class="card"><h3>資料備份</h3><div class="seg"><button data-act="export">匯出全部（案件＋設定）</button></div></div>`;
 }
 
@@ -1066,9 +1101,26 @@ document.addEventListener("click", async e => {
       else if (A.mode === "path") { if (A.cur && A.cur.length >= 2) C.layout.paths.push(A.cur); }
       A.mode = "select"; A.cur = null; A.big = false; changed(true); return;
     case "go-list": A.view = "list"; A.C = null; location.hash = ""; render(); return;
-    case "go-settings": A.view = "settings"; render(); return;
+    case "go-settings": A.view = "settings"; render(); if (isTeamOk() && A.guests == null) getGuests().then(g => { A.guests = g; onCloudStatus(); }).catch(() => { }); return;
     case "cloud-in": cloudSignIn(); return;
-    case "cloud-out": cloudSignOut(); return;
+    case "cloud-out": cloudSignOut(); A.gc = null; A.guests = null; return;
+    case "gc-load": loadGuestCases(); return;
+    case "gc-copy": case "gc-json": {
+      const d = ((A.gc || {}).list || []).find(x => x.uid === b.dataset.u && x.id === b.dataset.id); if (!d) return;
+      let G0; try { G0 = JSON.parse(d.data); } catch { toast("資料讀取失敗"); return; }
+      if (act === "gc-json") { const blob = new Blob([JSON.stringify(G0, null, 1)], { type: "application/json" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `${G0.name || "訪客案件"}.json`; a.click(); return; }
+      G0.id = "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      G0.name = `${G0.name || "案件"}（訪客 ${d.byName || d.by || ""}）`;
+      store.save(G0); renderList(); toast(`已複製到我們的案件：「${G0.name}」`); return;
+    }
+    case "gu-load": getGuests().then(g => { A.guests = g; onCloudStatus(); }).catch(e => toast("載入失敗：" + (e.code === "permission-denied" ? "雲端規則還沒更新" : e.message))); return;
+    case "gu-add": case "gu-del": {
+      const g = [...(A.guests || [])];
+      if (act === "gu-add") { const e = ($("guNew").value || "").trim().toLowerCase(); if (!/^[^@\s]+@[^@\s]+$/.test(e)) { toast("請輸入正確的 email"); return; } g.push(e); }
+      else { if (!confirmDel(b)) return; g.splice(+b.dataset.i, 1); }
+      setGuests(g).then(v => { A.guests = v; onCloudStatus(); toast(act === "gu-add" ? "已加入訪客名單" : "已移除"); }).catch(e => toast("儲存失敗：" + (e.code === "permission-denied" ? "雲端規則還沒更新" : e.message)));
+      return;
+    }
     case "go-laws": A.view = "laws"; await loadLaws(); render(); return;
     case "new-blank": openCase(newCase(S)); return;
     case "open": { const c = store.get(b.dataset.id); if (c) { A.tab = "site"; A.mode = "select"; A.cur = null; A.sels = []; A.lookupMsg = null; openCase(c); } return; }

@@ -1,8 +1,10 @@
-// 雲端同步：案件自動存到 Firebase Firestore（collection "cases"），全團隊用公司共用 Google 帳號登入、共用案件。
+// 雲端同步：案件自動存到 Firebase Firestore。
+// 事務所帳號（TEAM_EMAILS）→ collection "cases"，全團隊共用；
+// 訪客（其他 Google 帳號，須在訪客名單 config/access.guests 內）→ guests/{uid}/gcases，只有本人與事務所看得到，事務所只讀。
 // 本機（localStorage）仍是主要存放處：離線照常使用，連線後以「更新時間」較新者為準雙向同步。
 // 刪除：雲端標記 deleted:true 並保留內容 TRASH_DAYS 天（各裝置的「最近刪除」可還原）；
 // 永久刪除或過期後清掉內容（data:""），只留記錄讓其他裝置一併移除。
-import { FIREBASE_CONFIG } from "./firebase-config.js";
+import { FIREBASE_CONFIG, TEAM_EMAILS } from "./firebase-config.js";
 import { TRASH_DAYS } from "./store.js";
 
 const SDK = "https://www.gstatic.com/firebasejs/10.12.2/";
@@ -38,14 +40,14 @@ export function reconcile(local, remote, tomb, full) {
 }
 
 // ---------- 同步器：backend = { put(doc), listen(cb(docs, full)) → 取消函式 } ----------
-export function createSync({ store, backend, onRemote = () => { }, onError = () => { }, who = "", delay = 1500 }) {
+export function createSync({ store, backend, onRemote = () => { }, onError = () => { }, who = "", whoName = "", uploadLocal = true, delay = 1500 }) {
   const timers = new Map();
   const docOf = id => {
     const C = store.get(id), e = store.entry(id);
     if (!C) return null;
     const data = JSON.stringify(C);
     if (data.length > MAX) { onError({ code: "too-big", id, name: C.name }); return null; }
-    return { id, name: C.name || "", place: (e && e.place) || "", n: e && e.n != null ? e.n : null, updated: C.updated, by: who, deleted: false, data };
+    return { id, name: C.name || "", place: (e && e.place) || "", n: e && e.n != null ? e.n : null, updated: C.updated, by: who, byName: whoName, deleted: false, data };
   };
   const push = async id => {
     timers.delete(id);
@@ -63,6 +65,11 @@ export function createSync({ store, backend, onRemote = () => { }, onError = () 
     const tomb = store.tombs();
     const byId = new Map(docs.map(d => [d.id, d]));
     const p = reconcile(local, docs, tomb, full);
+    if (full) {   // 別的帳號留在本機的案件不上傳
+      const fo = store.foreign ? store.foreign() : new Set(), skip = p.toRemote.filter(id => !byId.has(id) && (!uploadLocal || fo.has(id)));
+      if (!uploadLocal && store.addForeign) store.addForeign(skip);
+      p.toRemote = p.toRemote.filter(id => !skip.includes(id));
+    }
     const changed = [];
     const parse = d => { try { return d.data ? JSON.parse(d.data) : null; } catch { return null; } };
     for (const id of p.toLocal) {
@@ -104,10 +111,11 @@ export function createSync({ store, backend, onRemote = () => { }, onError = () 
 export const cloudEnabled = !!(FIREBASE_CONFIG && FIREBASE_CONFIG.apiKey);
 const st = { status: cloudEnabled ? "loading" : "off", user: null, msg: "" };
 export const cloudState = () => ({ ...st });
+export const isTeamEmail = e => !!e && (TEAM_EMAILS || []).map(x => x.toLowerCase()).includes(String(e).toLowerCase());
 
 let fb = null, sync = null, notify = () => { }, remoteCb = () => { };
 const set = (status, msg = "") => { st.status = status; st.msg = msg; notify(cloudState()); };
-const errMsg = e => e && e.code === "permission-denied" ? "這個帳號沒有權限，請改用公司共用的 Google 帳號登入"
+const errMsg = e => e && e.code === "permission-denied" ? (st.role === "guest" ? `這個 Google 帳號（${st.user && st.user.email}）還沒加入訪客名單，請聯絡事務所開通；案件先存在這台裝置` : "這個帳號沒有權限，請改用公司共用的 Google 帳號登入")
   : e && e.code === "too-big" ? `「${e.name}」資料太大，無法上傳雲端（只存在這台裝置）`
   : e && e.code === "unavailable" ? "目前離線，恢復連線後會自動同步"
   : "雲端同步失敗：" + ((e && (e.message || e.code)) || e);
@@ -122,12 +130,15 @@ export async function initCloud({ onStatus, onRemote, store }) {
     auth.getRedirectResult(fb.A).catch(e => set("error", errMsg(e)));
     auth.onAuthStateChanged(fb.A, u => {
       if (sync) { sync.stop(); sync = null; }
-      st.user = u ? { email: u.email, name: u.displayName } : null;
+      st.user = u ? { email: u.email, name: u.displayName, uid: u.uid } : null;
+      st.role = u ? (isTeamEmail(u.email) ? "team" : "guest") : null;
       if (!u) return set("signedout");
       set("syncing");
-      const col = fs.collection(fb.db, "cases");
+      const col = st.role === "team" ? fs.collection(fb.db, "cases") : fs.collection(fb.db, "guests", u.uid, "gcases");
+      const owner = store.owner();
+      store.setOwner(u.email);
       sync = createSync({
-        store, who: u.email,
+        store, who: u.email, whoName: u.displayName || "", uploadLocal: !owner || owner === u.email,
         onRemote: ids => remoteCb(ids),
         onError: e => { console.warn(e); set(e && e.code === "permission-denied" ? "denied" : "error", errMsg(e)); },
         backend: {
@@ -147,6 +158,24 @@ export async function initCloud({ onStatus, onRemote, store }) {
     addEventListener("visibilitychange", () => { if (document.hidden && sync) sync.flush(); });
     addEventListener("pagehide", () => sync && sync.flush());
   } catch (e) { console.error(e); set("error", "無法載入雲端元件（網路？）：" + e.message); }
+}
+
+// ---------- 事務所專用：訪客案件（只讀）與訪客名單 ----------
+export async function listGuestCases() {
+  if (!fb || st.role !== "team") return [];
+  const snap = await fb.fs.getDocs(fb.fs.collectionGroup(fb.db, "gcases"));
+  return snap.docs.map(d => ({ ...d.data(), uid: d.ref.parent.parent.id })).filter(d => !d.deleted && d.data).sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
+}
+export async function getGuests() {
+  if (!fb || st.role !== "team") return [];
+  const d = await fb.fs.getDoc(fb.fs.doc(fb.db, "config", "access"));
+  return (d.exists() && d.data().guests) || [];
+}
+export async function setGuests(list) {
+  if (!fb || st.role !== "team") return;
+  const clean = [...new Set(list.map(e => String(e).trim().toLowerCase()).filter(e => /^[^@\s]+@[^@\s]+$/.test(e)))];
+  await fb.fs.setDoc(fb.fs.doc(fb.db, "config", "access"), { guests: clean });
+  return clean;
 }
 
 export async function cloudSignIn() {

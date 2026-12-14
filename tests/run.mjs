@@ -445,7 +445,23 @@ console.log("雲端同步（模擬雲端）");
   const E = newCase(S, "過期測試"); store.save(E); await sleep(20); store.remove(E.id); await sleep(20);
   ok("超過 30 天自動清掉", store.expireTrash(Date.now() + 31 * 864e5).includes(E.id) && store.trashList().length === 0);
 
-  sC.stop(); delete globalThis.localStorage;
+  sC.stop();
+  // 換別的帳號登入同一台裝置：本機原有（別人的）案件不上傳到新帳號
+  {
+    const cloud2 = new Map(), subs2 = [];
+    const be2 = { put: async d => { cloud2.set(d.id, { ...d }); subs2.forEach(f => f([{ ...d }], false)); }, listen: cb => { subs2.push(cb); cb([], true); return () => { }; } };
+    const T = newCase(S, "事務所的案件"); store.save(T);
+    const sG = createSync({ store, backend: be2, delay: 5, uploadLocal: false });
+    await sleep(20);
+    ok("換帳號登入：本機原有案件不上傳到訪客雲端", !cloud2.has(T.id));
+    const N = newCase(S, "訪客新案件"); store.save(N); await sleep(20);
+    ok("換帳號後新建的案件照常上傳", cloud2.has(N.id) && !cloud2.has(T.id));
+    sG.stop();
+    const sT = createSync({ store, backend: be2, delay: 5, uploadLocal: true }); await sleep(20);
+    ok("下次再登入：先前跳過的別人案件仍不上傳", !cloud2.has(T.id));
+    sT.stop();
+  }
+  delete globalThis.localStorage;
 }
 
 console.log("使用分區：依地號範圍面積比例判定");
