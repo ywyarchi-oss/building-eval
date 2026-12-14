@@ -87,7 +87,7 @@ function cloudBox() {
     case "loading": return `<span class="tag">雲端連線中…</span>`;
     case "signedout": return `<span class="tag auto">尚未登入雲端：案件只存在這台裝置</span><button class="pri" data-act="cloud-in">用 Google 帳號登入</button><span class="note">事務所請用公司帳號；訪客用自己的帳號（需先由事務所開通）</span>`;
     case "syncing": return `<span class="tag">同步中…</span>${who}`;
-    case "ok": return c.role === "guest" ? `<span class="tag ok">☁ 已同步（訪客：你的案件只有你和事務所看得到）</span>${who}${out}` : `<span class="tag ok">☁ 已同步（全團隊共用）</span>${who}${out}`;
+    case "ok": return c.role === "guest" ? `<span class="tag ok">☁ 已同步</span>${who}${out}` : `<span class="tag ok">☁ 已同步（全團隊共用）</span>${who}${out}`;
     case "denied": return `<span class="tag auto">${esc(c.msg)}</span>${who}${out}`;
     default: return `<span class="tag auto">${esc(c.msg || "雲端同步發生問題")}</span>${who}${c.user ? out : `<button data-act="cloud-in">重新登入</button>`}`;
   }
