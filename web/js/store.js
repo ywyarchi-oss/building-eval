@@ -51,6 +51,12 @@ export const store = {
   },
   // 以下給雲端同步用：直接寫入本機，不改時間、不觸發上傳
   hooks: { save: null, remove: null, purge: null },
+  // 這台裝置上的案件屬於哪個雲端帳號（換帳號登入時，不把別人的本機案件傳到新帳號）
+  owner() { return ls.get("bep.owner", null); },
+  setOwner(email) { ls.set("bep.owner", email); },
+  // 別的帳號留在這台裝置的案件 id：之後登入任何帳號都不自動上傳（使用者自己修改後才會上傳）
+  foreign() { return new Set(ls.get("bep.foreign", [])); },
+  addForeign(ids) { if (ids.length) ls.set("bep.foreign", [...new Set([...ls.get("bep.foreign", []), ...ids])]); },
   index() { return ls.get(K_INDEX, []); },
   entry(id) { return this.index().find(x => x.id === id) || null; },
   putLocal(C, summary = {}) {

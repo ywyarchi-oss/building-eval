@@ -9,3 +9,6 @@ export const FIREBASE_CONFIG = {
   messagingSenderId: "239631884849",
   appId: "1:239631884849:web:acd4fddd45ce588efbab10"
 };
+
+// 事務所帳號：可讀寫全部案件、看訪客案件、管理訪客名單。其他 Google 帳號一律視為訪客。
+export const TEAM_EMAILS = ["ywyarchi@gmail.com"];
