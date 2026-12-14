@@ -59,6 +59,7 @@ label{font-size:13px;color:var(--mute);display:block;margin-bottom:3px}
 .tag.ok{background:color-mix(in srgb,var(--ok) 15%,transparent);color:var(--ok)}
 .cloudbox{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 10px}.cloudbox button{padding:6px 12px}
 .glist{list-style:none;margin:6px 0 10px;padding:0}.glist li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}.glist button{padding:4px 10px}
+.guestcard{background:color-mix(in srgb,var(--yel) 7%,var(--bg));border-color:color-mix(in srgb,var(--yel) 45%,var(--line))}.gc-who{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin:12px 0 2px}.gc-item{padding-left:10px;border-left:3px solid color-mix(in srgb,var(--yel) 60%,transparent)}
 .g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}
 .g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 12px}
 .row{display:grid;grid-template-columns:110px minmax(0,1fr) auto;gap:10px;align-items:center;margin:8px 0}

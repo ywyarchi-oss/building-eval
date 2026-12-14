@@ -94,24 +94,31 @@ function cloudBox() {
 }
 function onCloudStatus() {
   const b = $("cloudBox"); if (b) b.innerHTML = cloudBox();
-  const g = $("guestBox"); if (g) g.outerHTML = guestHtml();
-  else if (b && isTeamOk()) b.insertAdjacentHTML("afterend", guestHtml());
+  const t = $("caseTitle"); if (t) t.textContent = listTitle();
+  const g = $("guestWrap"); if (g) g.innerHTML = guestHtml();
+  if (g && isTeamOk() && !A.gc) loadGuestCases();
   if (A.view === "settings") { const k = $("guestAdmin"); if (k) k.outerHTML = guestAdminHtml(); }
 }
-document.addEventListener("toggle", e => { if (e.target.id === "guestBox") { A.gcOpen = e.target.open; if (A.gcOpen && !A.gc) loadGuestCases(); } }, true);
 const isTeamOk = () => { const c = cloudState(); return c.status === "ok" && c.role === "team"; };
 
 // ---------- 訪客案件（事務所只讀）與訪客名單 ----------
+// 案件列表標題：事務所／訪客分清楚
+function listTitle() {
+  const c = cloudState(), n = store.list().length;
+  return c.status === "ok" && c.role === "team" ? `事務所的案件（${n}）` : c.status === "ok" && c.role === "guest" ? `我的案件（${n}）` : `案件（${n}）`;
+}
+// 訪客的案件：獨立一張卡片放在事務所案件下面，只讀
 function guestHtml() {
-  if (!isTeamOk()) return `<div id="guestBox"></div>`;
+  if (!isTeamOk()) return "";
   const G = A.gc || {};
   const by = {};
   (G.list || []).forEach(d => { const k = d.by || d.uid; (by[k] = by[k] || { name: d.byName, email: d.by, list: [] }).list.push(d); });
-  return `<details class="trash" id="guestBox"${A.gcOpen ? " open" : ""}><summary>訪客的案件${G.list ? `（${G.list.length}）` : ""}<span class="note">只能看，不會改到訪客的資料；需要時複製一份到我們的案件</span></summary>
+  return `<div class="card guestcard"><h3>訪客的案件${G.list ? `（${G.list.length}）` : ""}<span class="tag">唯讀・不屬於事務所</span></h3>
+    <p class="note">訪客用自己帳號建立的案件。這裡只能看，不會改到訪客的資料；要修改或接手，請按「複製到事務所的案件」。</p>
     ${G.busy ? `<p class="note">載入中…</p>` : G.err ? `<p class="msg bad">${esc(G.err)}</p>` : !G.list ? "" : !G.list.length ? `<p class="note">目前沒有訪客案件。</p>` :
-      Object.values(by).map(g => `<p style="margin:10px 0 4px"><b>${esc(g.name || g.email)}</b> <span class="note">${esc(g.email || "")}・${g.list.length} 件</span></p>` + g.list.map(d => `<div class="trashitem"><div><b>${esc(d.name)}</b><span class="note">${esc(d.place || "尚未輸入地號")}${d.n ? `・${d.n} 戶` : ""}・更新 ${esc(localTime(d.updated))}</span></div>
-        <button data-act="gc-copy" data-u="${esc(d.uid)}" data-id="${esc(d.id)}">複製到我們的案件</button><button data-act="gc-json" data-u="${esc(d.uid)}" data-id="${esc(d.id)}">下載</button></div>`).join("")).join("")}
-    <button data-act="gc-load" style="margin-top:8px">${G.list ? "重新整理" : "載入訪客案件"}</button></details>`;
+      Object.values(by).map(g => `<div class="gc-who"><b>👤 ${esc(g.name || g.email)}</b><span class="note">${esc(g.email || "")}・${g.list.length} 件</span></div>` + g.list.map(d => `<div class="trashitem gc-item"><div><b>${esc(d.name)}</b><span class="note">${esc(d.place || "尚未輸入地號")}${d.n ? `・${d.n} 戶` : ""}・更新 ${esc(localTime(d.updated))}</span></div>
+        <button data-act="gc-copy" data-u="${esc(d.uid)}" data-id="${esc(d.id)}">複製到事務所的案件</button><button data-act="gc-json" data-u="${esc(d.uid)}" data-id="${esc(d.id)}">下載</button></div>`).join("")).join("")}
+    <button data-act="gc-load" style="margin-top:8px">${G.list ? "重新整理" : "載入訪客案件"}</button></div>`;
 }
 async function loadGuestCases() {
   A.gc = { ...(A.gc || {}), busy: true, err: "" }; onCloudStatus();
@@ -156,13 +163,15 @@ function renderList() {
     <label style="display:inline-block"><input type="file" id="newPdf" accept="application/pdf" hidden><span class="pri" style="display:inline-block;padding:8px 14px;border-radius:8px;background:var(--acc);color:var(--on-acc);font-weight:700;cursor:pointer">選擇謄本 PDF</span></label>
     <button data-act="new-blank" style="margin-left:6px">不用謄本，先建空白案件</button></div>
     <p class="note">系統直接讀取電子謄本的向量地界與地號，著色的宗地會自動成為基地。</p></div>
-  <div class="card"><h3>案件（${L.length}）${cloudEnabled ? "" : `<span class="tag">只存在這台裝置</span>`}</h3>
-    ${cloudEnabled ? `<div id="cloudBox" class="cloudbox">${cloudBox()}</div>${guestHtml()}` : ""}
+  <div class="card"><h3><span id="caseTitle">${listTitle()}</span>${cloudEnabled ? "" : `<span class="tag">只存在這台裝置</span>`}</h3>
+    ${cloudEnabled ? `<div id="cloudBox" class="cloudbox">${cloudBox()}</div>` : ""}
     <div class="list">${L.length ? L.map(c => `<div class="caseitem"><button class="ci-open" data-act="open" data-id="${c.id}"><b>${esc(c.name)}</b><span class="note">${esc(c.place || "尚未輸入地號")}${c.n != null ? `・${c.n} 戶` : ""}・更新 ${esc(localTime(c.updated))}</span></button>
       <button class="ci-more" data-act="case-menu" data-id="${c.id}" aria-label="${esc(c.name)} 的更多動作">⋯</button></div>`).join("") : `<p class="note">還沒有案件。</p>`}</div>
     ${trashHtml()}
     <div class="seg" style="margin-top:12px"><button data-act="export">匯出全部（備份）</button><label style="margin:0"><input type="file" id="importFile" accept="application/json" hidden><span style="display:inline-block;border:1px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer">匯入備份</span></label></div>
-    <p class="note">${cloudEnabled ? "登入雲端後，案件會自動同步到每一台裝置、全團隊共用；匯出備份可另外留存。" : "換電腦或手機時：在舊裝置按「匯出全部」，到新裝置按「匯入備份」。"}</p></div>`;
+    <p class="note">${cloudEnabled ? "登入雲端後，案件會自動同步到每一台裝置、全團隊共用；匯出備份可另外留存。" : "換電腦或手機時：在舊裝置按「匯出全部」，到新裝置按「匯入備份」。"}</p></div>
+  ${cloudEnabled ? `<div id="guestWrap">${guestHtml()}</div>` : ""}`;
+  if (cloudEnabled && isTeamOk() && !A.gc) loadGuestCases();
   const tb = $("trashBox"); if (tb) tb.addEventListener("toggle", () => { A.trashOpen = tb.open; });
   const drop = $("drop");
   drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("on"); });
@@ -1111,7 +1120,7 @@ document.addEventListener("click", async e => {
       if (act === "gc-json") { const blob = new Blob([JSON.stringify(G0, null, 1)], { type: "application/json" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `${G0.name || "訪客案件"}.json`; a.click(); return; }
       G0.id = "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
       G0.name = `${G0.name || "案件"}（訪客 ${d.byName || d.by || ""}）`;
-      store.save(G0); renderList(); toast(`已複製到我們的案件：「${G0.name}」`); return;
+      store.save(G0); renderList(); toast(`已複製到事務所的案件：「${G0.name}」`); return;
     }
     case "gu-load": getGuests().then(g => { A.guests = g; onCloudStatus(); }).catch(e => toast("載入失敗：" + (e.code === "permission-denied" ? "雲端規則還沒更新" : e.message))); return;
     case "gu-add": case "gu-del": {
