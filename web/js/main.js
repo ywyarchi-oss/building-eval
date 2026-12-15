@@ -3,7 +3,7 @@ import * as G from "./geom.js";
 import { compute, newCase, PARK, PLAN, planName, ROLE, optionCombos, optionRow, rankOptions, linePts, pathNormal, shiftPath, pathAnchors, optimizePaths } from "./engine.js";
 import { parseCadastralPdf, edgeNeighbors, renderPageImage } from "./cadastral.js";
 import { store, TRASH_DAYS } from "./store.js";
-import { cloudEnabled, cloudState, initCloud, cloudSignIn, cloudSignOut, listGuestCases, getGuests, setGuests } from "./cloud.js";
+import { cloudEnabled, cloudState, initCloud, cloudSignIn, cloudSignOut, listGuestCases, getGuests, setGuests, submitReport, updateReport, deleteReport, MAX_REPORT } from "./cloud.js";
 import { DEFAULT_SETTINGS } from "./settings.js";
 import { findParcel, findZone, findAdmin, MANUAL_LINKS } from "./lookup.js";
 import { pick as pickMarket, COUNTY_CODE, rocText } from "./market.js";
@@ -50,11 +50,12 @@ function renderTop() {
     <div class="case">${inCase ? `<input id="caseName" aria-label="案件名稱" value="${esc(A.C.name)}">` : ""}</div>
     <div class="desk topbtns">
       ${inCase ? `<button class="pri" data-act="report" title="產出可閱讀的評估報告，可列印或存成 PDF">評估報告（PDF）</button><button data-act="export-json" title="產出交給簡報系統的評估資料">匯出 JSON</button>` : ""}
-      <button data-act="go-list">案件列表</button>
+      ${canReport() ? `<button data-act="fb-open">回報問題</button>` : ""}
+      <button data-act="go-list">案件列表${openReports() ? `<span class="badge" title="未處理的訪客回報">${openReports()}</span>` : ""}</button>
       <button data-act="go-laws">法規通知${unread ? `<span class="badge">${unread}</span>` : ""}</button>
       <button data-act="go-settings">設定</button>
     </div>
-    <button class="mob more" data-act="menu" aria-label="選單" aria-expanded="false">⋯${unread ? `<span class="dot"></span>` : ""}</button>`;
+    <button class="mob more" data-act="menu" aria-label="選單" aria-expanded="false">⋯${unread || openReports() ? `<span class="dot"></span>` : ""}</button>`;
 }
 function openMenu() {
   const unread = lawUnread(), inCase = A.view === "case" && A.C;
@@ -62,7 +63,8 @@ function openMenu() {
   const d = document.createElement("div"); d.className = "sheet-wrap"; d.id = "menu";
   d.innerHTML = `<div class="sheet" role="dialog" aria-label="選單">
     ${inCase ? `<button class="pri" data-act="report">評估報告（PDF）</button><button data-act="export-json">匯出評估資料（JSON）</button>` : ""}
-    <button data-act="go-list">案件列表</button>
+    ${canReport() ? `<button data-act="fb-open">回報問題</button>` : ""}
+    <button data-act="go-list">案件列表${openReports() ? `<span class="badge">${openReports()}</span>` : ""}</button>
     <button data-act="go-laws">法規通知${unread ? `<span class="badge">${unread}</span>` : ""}</button>
     <button data-act="go-settings">設定</button>
     <button data-act="menu-close" class="ghost">關閉</button></div>`;
@@ -93,8 +95,10 @@ function cloudBox() {
   }
 }
 function onCloudStatus() {
+  if ($("top") && !(document.activeElement && document.activeElement.id === "caseName")) renderTop();
   const b = $("cloudBox"); if (b) b.innerHTML = cloudBox();
   const t = $("caseTitle"); if (t) t.textContent = listTitle();
+  const rw = $("repWrap"); if (rw && !rw.contains(document.activeElement)) rw.innerHTML = reportsHtml();
   const g = $("guestWrap"); if (g) g.innerHTML = guestHtml();
   if (g && isTeamOk() && !A.gc) loadGuestCases();
   if (A.view === "settings") { const k = $("guestAdmin"); if (k) k.outerHTML = guestAdminHtml(); }
@@ -102,6 +106,100 @@ function onCloudStatus() {
 const isTeamOk = () => { const c = cloudState(); return c.status === "ok" && c.role === "team"; };
 
 // ---------- 訪客案件（事務所只讀）與訪客名單 ----------
+// ---------- 問題回報 ----------
+// 訪客登入後可回報；事務所在案件列表看到全部回報、可回覆與標記已處理
+const FB_TYPES = { bug: "操作問題／錯誤", idea: "建議", other: "其他" };
+const canReport = () => { const c = cloudState(); return !!c.user && c.role === "guest"; };
+const openReports = () => { const c = cloudState(); return c.role === "team" && c.reports ? c.reports.filter(r => r.status !== "done").length : 0; };
+const APP_VER = (() => { try { return new URL(import.meta.url).searchParams.get("v") || "dev"; } catch { return "dev"; } })();
+function pageLabel() {
+  if (A.view !== "case") return { list: "案件列表", settings: "設定", laws: "法規通知" }[A.view] || A.view;
+  const t = TABS.find(x => x[0] === A.tab);
+  return "案件・" + (t ? t[1] : A.tab);
+}
+function openFeedback() {
+  closeMenu(); closeFeedback();
+  const d = document.createElement("div"); d.className = "sheet-wrap"; d.id = "fbSheet";
+  d.innerHTML = `<form class="sheet fbform" role="dialog" aria-label="回報問題" id="fbForm">
+    <h3 style="margin:0">回報問題</h3>
+    <p class="note" style="margin:0">送出後事務所會收到，處理進度與回覆可在「案件列表」的「我的回報」查看。</p>
+    <label>類別</label><div class="seg">${Object.entries(FB_TYPES).map(([k, t], i) => `<label class="radio"><input type="radio" name="fbType" value="${k}" ${i ? "" : "checked"}> ${t}</label>`).join("")}</div>
+    <label for="fbText">發生了什麼事？</label>
+    <textarea id="fbText" rows="5" required placeholder="例：在配置分頁拉面寬到 5.5 m 後，建物不見了"></textarea>
+    <label>截圖（選用）</label><input type="file" id="fbImg" accept="image/*">
+    ${A.view === "case" && A.C ? `<label class="radio"><input type="checkbox" id="fbCase" checked> 附上目前案件「${esc(A.C.name)}」的資料，方便事務所重現問題</label>` : ""}
+    <p class="note" style="margin:0">會一併附上：目前頁面（${esc(pageLabel())}）、瀏覽器與系統版本。</p>
+    <div class="seg"><button class="pri" type="submit" id="fbSend">送出</button><button type="button" data-act="fb-close" class="ghost">取消</button></div></form>`;
+  d.addEventListener("click", e => { if (e.target === d) closeFeedback(); });
+  document.body.appendChild(d);
+  $("fbForm").addEventListener("submit", e => { e.preventDefault(); sendFeedback(); });
+  $("fbText").focus();
+}
+function closeFeedback() { const m = $("fbSheet"); if (m) m.remove(); }
+// 截圖縮成長邊 ≤ 1280 px 的 JPEG（雲端單筆上限約 1 MB）
+function shrinkImage(file, max = 1280, q = .72) {
+  return new Promise((ok, no) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement("canvas");
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+      ok(c.toDataURL("image/jpeg", q));
+    };
+    img.onerror = () => no(new Error("無法讀取圖片"));
+    img.src = url;
+  });
+}
+async function sendFeedback() {
+  const text = $("fbText").value.trim();
+  if (!text) { toast("請描述遇到的問題"); return; }
+  const btn = $("fbSend"); btn.disabled = true; btn.textContent = "送出中…";
+  try {
+    const r = { type: (document.querySelector('input[name="fbType"]:checked') || {}).value || "bug", text, page: pageLabel(), ver: APP_VER, ua: navigator.userAgent, screen: `${innerWidth}×${innerHeight}`, caseName: A.view === "case" && A.C ? A.C.name : "", caseData: "", image: "" };
+    const f = $("fbImg").files[0];
+    if (f) { r.image = await shrinkImage(f); if (r.image.length > 600000) r.image = await shrinkImage(f, 960, .55); }
+    if ($("fbCase") && $("fbCase").checked && A.C) r.caseData = JSON.stringify(A.C);
+    if (r.caseData.length + r.image.length > MAX_REPORT) { r.caseData = ""; r.note = "案件資料太大，未附上"; }
+    await submitReport(r);
+    closeFeedback(); toast("已送出，謝謝回報！");
+  } catch (e) {
+    btn.disabled = false; btn.textContent = "送出";
+    toast("送出失敗：" + (e.code === "permission-denied" ? "雲端規則還沒開放回報，請聯絡事務所" : e.message));
+  }
+}
+function reportsHtml() {
+  const c = cloudState();
+  if (c.status !== "ok" || !c.reports) return "";
+  if (c.role === "guest") {
+    if (!c.reports.length) return "";
+    return `<div class="card"><h3>我的回報（${c.reports.length}）</h3>${c.reports.map(r => `<div class="rp-item"><div class="rp-head"><span class="tag ${r.status === "done" ? "ok" : "auto"}">${r.status === "done" ? "已處理" : "處理中"}</span><b>${esc(FB_TYPES[r.type] || r.type)}</b><span class="note">${esc(localTime(r.at))}</span></div>
+      <p class="rp-text">${esc(r.text)}</p>${r.reply ? `<p class="rp-reply"><b>事務所回覆：</b>${esc(r.reply)}</p>` : ""}</div>`).join("")}</div>`;
+  }
+  const all = c.reports, open = all.filter(r => r.status !== "done"), L = A.rpAll ? all : open;
+  return `<div class="card rpcard"><h3>訪客回報（未處理 ${open.length}）<span class="note" style="font-weight:400">共 ${all.length} 則</span></h3>
+    <div class="seg"><button aria-pressed="${!A.rpAll}" data-act="rp-filter" data-v="0">未處理</button><button aria-pressed="${!!A.rpAll}" data-act="rp-filter" data-v="1">全部</button></div>
+    ${!L.length ? `<p class="note">${A.rpAll ? "還沒有回報。" : "沒有未處理的回報。"}</p>` : L.map(r => `<div class="rp-item${r.status === "done" ? " done" : ""}">
+      <div class="rp-head"><span class="tag ${r.status === "done" ? "ok" : "auto"}">${r.status === "done" ? "已處理" : "未處理"}</span><b>${esc(FB_TYPES[r.type] || r.type)}</b><span class="note">👤 ${esc(r.name || r.email)}（${esc(r.email)}）・${esc(localTime(r.at))}</span></div>
+      <p class="rp-text">${esc(r.text)}</p>
+      <p class="note">頁面：${esc(r.page || "—")}${r.caseName ? `・案件：${esc(r.caseName)}` : ""}・版本 ${esc(r.ver || "")}・${esc(r.screen || "")}${r.note ? `・${esc(r.note)}` : ""}</p>
+      ${r.image ? `<img class="rp-img${A.rpBig === r.id ? " big" : ""}" src="${esc(r.image)}" alt="回報截圖" data-act="rp-img" data-id="${esc(r.id)}">` : ""}
+      <details class="rp-ua"><summary class="note">瀏覽器資訊</summary><p class="note">${esc(r.ua || "")}</p></details>
+      ${r.reply ? `<p class="rp-reply"><b>已回覆：</b>${esc(r.reply)}</p>` : ""}
+      <div class="rp-acts"><textarea id="rpR-${esc(r.id)}" rows="2" placeholder="回覆訪客（訪客在「我的回報」看得到）">${esc(r.reply || "")}</textarea>
+        <div class="seg"><button data-act="rp-reply" data-id="${esc(r.id)}">送出回覆</button>
+        <button class="${r.status === "done" ? "" : "pri"}" data-act="rp-done" data-id="${esc(r.id)}">${r.status === "done" ? "重新開啟" : "標為已處理"}</button>
+        ${r.caseData ? `<button data-act="rp-case" data-id="${esc(r.id)}">複製附帶案件到事務所</button>` : ""}
+        <button class="warn" data-act="rp-del" data-id="${esc(r.id)}">刪除</button></div></div></div>`).join("")}</div>`;
+}
+function onReports() {
+  const w = $("repWrap");
+  if (w && w.contains(document.activeElement) && document.activeElement.tagName === "TEXTAREA") A.rpPending = true;   // 正在打回覆：先不重畫
+  else if (w) { A.rpPending = false; w.innerHTML = reportsHtml(); }
+  if ($("top") && !(document.activeElement && document.activeElement.id === "caseName")) renderTop();
+}
+
+document.addEventListener("focusout", e => { if (A.rpPending && e.target.closest && e.target.closest("#repWrap")) setTimeout(() => { if (!($("repWrap") || {}).contains?.(document.activeElement) || document.activeElement.tagName !== "TEXTAREA") onReports(); }, 300); });
+
 // 案件列表標題：事務所／訪客分清楚
 function listTitle() {
   const c = cloudState(), n = store.list().length;
@@ -170,7 +268,7 @@ function renderList() {
     ${trashHtml()}
     <div class="seg" style="margin-top:12px"><button data-act="export">匯出全部（備份）</button><label style="margin:0"><input type="file" id="importFile" accept="application/json" hidden><span style="display:inline-block;border:1px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer">匯入備份</span></label></div>
     <p class="note">${cloudEnabled ? "登入雲端後，案件會自動同步到每一台裝置、全團隊共用；匯出備份可另外留存。" : "換電腦或手機時：在舊裝置按「匯出全部」，到新裝置按「匯入備份」。"}</p></div>
-  ${cloudEnabled ? `<div id="guestWrap">${guestHtml()}</div>` : ""}`;
+  ${cloudEnabled ? `<div id="repWrap">${reportsHtml()}</div><div id="guestWrap">${guestHtml()}</div>` : ""}`;
   if (cloudEnabled && isTeamOk() && !A.gc) loadGuestCases();
   const tb = $("trashBox"); if (tb) tb.addEventListener("toggle", () => { A.trashOpen = tb.open; });
   const drop = $("drop");
@@ -1114,6 +1212,23 @@ document.addEventListener("click", async e => {
     case "cloud-in": cloudSignIn(); return;
     case "cloud-out": cloudSignOut(); A.gc = null; A.guests = null; return;
     case "gc-load": loadGuestCases(); return;
+    case "fb-open": if (!canReport()) { toast("請先登入"); return; } openFeedback(); return;
+    case "fb-close": closeFeedback(); return;
+    case "rp-filter": A.rpAll = b.dataset.v === "1"; onReports(); return;
+    case "rp-img": A.rpBig = A.rpBig === b.dataset.id ? null : b.dataset.id; onReports(); return;
+    case "rp-reply": case "rp-done": case "rp-del": case "rp-case": {
+      const r = (cloudState().reports || []).find(x => x.id === b.dataset.id); if (!r) return;
+      const fail = e => toast("失敗：" + (e.code === "permission-denied" ? "雲端規則還沒開放回報" : e.message));
+      if (act === "rp-reply") { const v = ($("rpR-" + r.id).value || "").trim(); updateReport(r.id, { reply: v, repliedAt: new Date().toISOString() }).then(() => toast(v ? "已送出回覆" : "已清除回覆")).catch(fail); }
+      if (act === "rp-done") updateReport(r.id, { status: r.status === "done" ? "open" : "done" }).catch(fail);
+      if (act === "rp-del") { if (!confirmDel(b)) return; deleteReport(r.id).then(() => toast("已刪除回報")).catch(fail); }
+      if (act === "rp-case") {
+        let K; try { K = JSON.parse(r.caseData); } catch { toast("案件資料讀取失敗"); return; }
+        K.id = "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); K.name = `${K.name || "案件"}（回報 ${r.name || r.email}）`;
+        store.save(K); if (A.view === "list") renderList(); toast(`已複製到事務所的案件：「${K.name}」`);
+      }
+      return;
+    }
     case "gc-copy": case "gc-json": {
       const d = ((A.gc || {}).list || []).find(x => x.uid === b.dataset.u && x.id === b.dataset.id); if (!d) return;
       let G0; try { G0 = JSON.parse(d.data); } catch { toast("資料讀取失敗"); return; }
@@ -1369,4 +1484,4 @@ window.addEventListener("hashchange", () => { if (!location.hash && A.view === "
 loadLaws().then(() => renderTop());
 store.expireTrash();
 render();
-initCloud({ store, onStatus: onCloudStatus, onRemote: onCloudRemote });
+initCloud({ store, onStatus: onCloudStatus, onRemote: onCloudRemote, onReports });

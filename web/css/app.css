@@ -330,3 +330,8 @@ button.link{border:0;background:transparent;padding:6px 0;min-height:36px;text-d
 .cbadge{cursor:pointer}
 /* 文字樣式的小按鈕（例：騎樓戶面寬「同一般戶」） */
 .linkbtn{min-height:0;padding:0 4px;border:0;background:none;color:var(--acc);font-size:12px;text-decoration:underline;cursor:pointer}
+.fbform{max-height:92vh;overflow:auto}.fbform .seg{flex-wrap:wrap}.fbform label.radio{display:flex;gap:6px;align-items:center;font-weight:400;margin:0}.fbform textarea{width:100%}
+.rp-item{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:10px;display:grid;gap:6px}.rp-item.done{opacity:.7}
+.rp-head{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.rp-text{margin:0;white-space:pre-wrap}.rp-reply{margin:0;padding:8px 10px;border-radius:8px;background:var(--panel);white-space:pre-wrap}
+.rp-img{max-width:220px;max-height:160px;border:1px solid var(--line);border-radius:8px;cursor:zoom-in;object-fit:contain}.rp-img.big{max-width:100%;max-height:none;cursor:zoom-out}
+.rp-acts{display:grid;gap:6px}.rp-acts textarea{width:100%}.rp-ua summary{cursor:pointer}

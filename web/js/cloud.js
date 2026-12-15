@@ -113,15 +113,16 @@ const st = { status: cloudEnabled ? "loading" : "off", user: null, msg: "" };
 export const cloudState = () => ({ ...st });
 export const isTeamEmail = e => !!e && (TEAM_EMAILS || []).map(x => x.toLowerCase()).includes(String(e).toLowerCase());
 
-let fb = null, sync = null, notify = () => { }, remoteCb = () => { };
+let fb = null, sync = null, notify = () => { }, remoteCb = () => { }, repUnsub = null, repCb = () => { };
+st.reports = null;   // 問題回報：事務所看全部、訪客看自己的
 const set = (status, msg = "") => { st.status = status; st.msg = msg; notify(cloudState()); };
 const errMsg = e => e && e.code === "permission-denied" ? (st.role === "guest" ? `這個 Google 帳號（${st.user && st.user.email}）還沒加入訪客名單，請聯絡事務所開通；案件先存在這台裝置` : "這個帳號沒有權限，請改用公司共用的 Google 帳號登入")
   : e && e.code === "too-big" ? `「${e.name}」資料太大，無法上傳雲端（只存在這台裝置）`
   : e && e.code === "unavailable" ? "目前離線，恢復連線後會自動同步"
   : "雲端同步失敗：" + ((e && (e.message || e.code)) || e);
 
-export async function initCloud({ onStatus, onRemote, store }) {
-  notify = onStatus || notify; remoteCb = onRemote || remoteCb;
+export async function initCloud({ onStatus, onRemote, onReports, store }) {
+  notify = onStatus || notify; remoteCb = onRemote || remoteCb; repCb = onReports || repCb;
   if (!cloudEnabled) return;
   try {
     const [app, auth, fs] = await Promise.all(["firebase-app.js", "firebase-auth.js", "firebase-firestore.js"].map(f => import(SDK + f)));
@@ -130,10 +131,12 @@ export async function initCloud({ onStatus, onRemote, store }) {
     auth.getRedirectResult(fb.A).catch(e => set("error", errMsg(e)));
     auth.onAuthStateChanged(fb.A, u => {
       if (sync) { sync.stop(); sync = null; }
+      if (repUnsub) { repUnsub(); repUnsub = null; } st.reports = null; repCb(null);
       st.user = u ? { email: u.email, name: u.displayName, uid: u.uid } : null;
       st.role = u ? (isTeamEmail(u.email) ? "team" : "guest") : null;
       if (!u) return set("signedout");
       set("syncing");
+      watchReports(u);
       const col = st.role === "team" ? fs.collection(fb.db, "cases") : fs.collection(fb.db, "guests", u.uid, "gcases");
       const owner = store.owner();
       store.setOwner(u.email);
@@ -176,6 +179,32 @@ export async function setGuests(list) {
   const clean = [...new Set(list.map(e => String(e).trim().toLowerCase()).filter(e => /^[^@\s]+@[^@\s]+$/.test(e)))];
   await fb.fs.setDoc(fb.fs.doc(fb.db, "config", "access"), { guests: clean });
   return clean;
+}
+
+// ---------- 問題回報（collection "reports"） ----------
+function watchReports(u) {
+  const col = fb.fs.collection(fb.db, "reports");
+  const q = st.role === "team" ? col : fb.fs.query(col, fb.fs.where("uid", "==", u.uid));
+  repUnsub = fb.fs.onSnapshot(q, snap => {
+    st.reports = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    repCb(st.reports);
+  }, e => { console.warn("reports", e); st.reports = []; repCb(st.reports); });
+}
+export const MAX_REPORT = MAX;
+export async function submitReport(r) {
+  if (!fb || !st.user) throw new Error("請先登入");
+  const d = { ...r, uid: st.user.uid, email: st.user.email || "", name: st.user.name || "", role: st.role, at: new Date().toISOString(), status: "open", reply: "" };
+  const ref = fb.fs.doc(fb.fs.collection(fb.db, "reports"));
+  await fb.fs.setDoc(ref, d);
+  return ref.id;
+}
+export async function updateReport(id, patch) {
+  if (!fb || st.role !== "team") return;
+  await fb.fs.updateDoc(fb.fs.doc(fb.db, "reports", id), patch);
+}
+export async function deleteReport(id) {
+  if (!fb || st.role !== "team") return;
+  await fb.fs.deleteDoc(fb.fs.doc(fb.db, "reports", id));
 }
 
 export async function cloudSignIn() {
