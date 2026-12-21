@@ -1,6 +1,6 @@
 // 建築初期評估系統 — 畫面
 import * as G from "./geom.js";
-import { compute, newCase, PARK, PLAN, planName, ROLE, optionCombos, optionRow, rankOptions, linePts, pathNormal, shiftPath, pathAnchors, optimizePaths } from "./engine.js";
+import { compute, newCase, PARK, PLAN, planName, ROLE, optionCombos, optionRow, rankOptions, linePts, pathNormal, shiftPath, pathAnchors, optimizePaths, edgeDims } from "./engine.js";
 import { parseCadastralPdf, edgeNeighbors, renderPageImage, faceAt } from "./cadastral.js";
 import { store, TRASH_DAYS } from "./store.js";
 import { cloudEnabled, cloudState, initCloud, cloudSignIn, cloudSignOut, listGuestCases, getGuests, setGuests, submitReport, updateReport, deleteReport, MAX_REPORT } from "./cloud.js";
@@ -332,6 +332,7 @@ function renderCase() {
         <div class="mapctl">
           <button data-act="zoom-in" aria-label="放大">＋</button><button data-act="zoom-out" aria-label="縮小">－</button><button data-act="zoom-fit" aria-label="全圖">⤢</button>
           <button class="mob" data-act="map-size" aria-label="${A.big ? "縮小地圖" : "放大地圖"}">${A.big ? "▴" : "▾"}</button>
+          <button data-act="dims" aria-label="${A.noDims ? "顯示" : "隱藏"}邊界尺寸" aria-pressed="${!A.noDims}" title="邊界尺寸">尺</button>
           <button data-act="legend" aria-label="圖例" aria-pressed="${!!A.legend}">ⓘ</button></div>
         <div class="drawbar" id="drawbar"></div>
         <svg id="loupe" class="loupe" hidden aria-hidden="true"></svg>
@@ -501,6 +502,17 @@ function drawPlan() {
   if (A.cur && A.cur.length) {
     const col = A.mode === "path" ? "var(--ink)" : A.mode === "trace" ? "var(--grn)" : "var(--red)";
     s += `<polyline points="${A.cur.map(pt).join(" ")}" fill="none" stroke="${col}" stroke-width="${sw * 2.5}"/>` + A.cur.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="${px * 4.5}" fill="${col}" stroke="var(--bg)" stroke-width="${px * 1.5}"/>`).join("");
+  }
+  // 基地邊界尺寸（弧線標弧長）
+  if (!A.noDims && R && R.bedges) {
+    const fd = fs * .85;
+    edgeDims(R.bedges).forEach(d => {
+      if (d.len < .3) return;
+      let ang = d.ang; if (ang > 90) ang -= 180; if (ang <= -90) ang += 180;
+      const q = G.add(d.pos, G.mul(d.n, -fd * 1.05));
+      const t = d.kind === "arc" ? `弧長 ${f2(d.len)} m（R ${f2(d.r)}）` : `${f2(d.len)} m`;
+      s += `<text class="dim" x="${q[0]}" y="${q[1]}" font-size="${fd}" fill="${d.kind === "arc" ? "var(--blu)" : "var(--ink)"}" text-anchor="middle" dominant-baseline="middle" transform="rotate(${ang.toFixed(2)} ${q[0]} ${q[1]})" paint-order="stroke" stroke="var(--bg)" stroke-width="${fd * .28}" stroke-linejoin="round">${t}</text>`;
+    });
   }
   // 比例尺
   const bar = [1, 2, 5, 10, 20, 50].find(v => v / px > 70) || 50;
@@ -1297,6 +1309,7 @@ document.addEventListener("click", async e => {
     case "zoom-in": zoom(1 / 1.3); return;
     case "zoom-out": zoom(1.3); return;
     case "zoom-fit": A.vb = null; drawPlan(); return;
+    case "dims": A.noDims = !A.noDims; b.setAttribute("aria-pressed", String(!A.noDims)); b.setAttribute("aria-label", (A.noDims ? "顯示" : "隱藏") + "邊界尺寸"); drawPlan(); return;
     case "plan-pick": {
       // 配置方式可複選：自動、沿建築線單選；內通路／手畫通路（兩者擇一）可再加「沿建築線」
       const L = C.layout, v = b.dataset.v, cur = L.plan, also = !!+L.alsoA, road = ["B", "D"].includes(cur);
