@@ -152,3 +152,83 @@ export async function renderPageImage(page, frame, scalePx = 2) {
   c2.getContext("2d").drawImage(canvas, sx, sy, sw, sh, 0, 0, sw, sh);
   return c2.toDataURL("image/png");
 }
+
+// ---------- 由謄本地界線找出某一點所在的宗地（加入相鄰地號用） ----------
+// 地界線在 PDF 裡是一段段線條（有 T 字接頭、交叉、懸空的引線），
+// 先在交點切開、端點吸附、去掉懸空線，再沿半邊結構走出所有封閉區塊，取含該點的最小區塊。
+export function faceAt(cad, q, opt = {}) {
+  const tol = opt.tol || 0.04;
+  for (const R of [120, 300, 800]) {
+    const f = faceIn(cad, q, R, tol);
+    if (f) return f;
+  }
+  return null;
+}
+function faceIn(cad, q, R, tol) {
+  const box = [q[0] - R, q[1] - R, q[0] + R, q[1] + R];
+  // 圖框也當地界：圖面邊緣被切到的宗地才圍得起來（結果標 partial）
+  const frame = cad.W && cad.H ? [[[0, 0], [cad.W, 0]], [[cad.W, 0], [cad.W, cad.H]], [[cad.W, cad.H], [0, cad.H]], [[0, cad.H], [0, 0]]] : [];
+  const S = cad.segs.map(s => [[s[0], s[1]], [s[2], s[3]]]).concat(frame).filter(([a, b]) =>
+    Math.max(a[0], b[0]) >= box[0] && Math.min(a[0], b[0]) <= box[2] && Math.max(a[1], b[1]) >= box[1] && Math.min(a[1], b[1]) <= box[3] && dist(a, b) > tol);
+  if (S.length < 3) return null;
+  // 1. 每條線上的切點（參數 t）：交點與其他線的端點（T 字接頭）
+  const cuts = S.map(() => [0, 1]);
+  const bb = S.map(([a, b]) => [Math.min(a[0], b[0]) - tol, Math.min(a[1], b[1]) - tol, Math.max(a[0], b[0]) + tol, Math.max(a[1], b[1]) + tol]);
+  const tOn = (p, a, b) => { const d = sub(b, a), L2 = d[0] * d[0] + d[1] * d[1], t = ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / L2; if (t <= 0 || t >= 1) return null; const r = [a[0] + d[0] * t, a[1] + d[1] * t]; return dist(r, p) <= tol ? t : null; };
+  for (let i = 0; i < S.length; i++) for (let j = i + 1; j < S.length; j++) {
+    const A = bb[i], B = bb[j];
+    if (A[2] < B[0] || B[2] < A[0] || A[3] < B[1] || B[3] < A[1]) continue;
+    const [a, b] = S[i], [c, d] = S[j];
+    const r = sub(b, a), s = sub(d, c), den = r[0] * s[1] - r[1] * s[0];
+    if (Math.abs(den) > 1e-12) {
+      const t = ((c[0] - a[0]) * s[1] - (c[1] - a[1]) * s[0]) / den, u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den;
+      if (t > 0 && t < 1 && u > 0 && u < 1) { cuts[i].push(t); cuts[j].push(u); continue; }
+    }
+    for (const [p, k, x, y] of [[c, i, a, b], [d, i, a, b], [a, j, c, d], [b, j, c, d]]) { const t = tOn(p, x, y); if (t != null) cuts[k].push(t); }
+  }
+  // 2. 端點吸附成節點
+  const V = [], grid = new Map(), key = (x, y) => Math.round(x / tol) + "," + Math.round(y / tol);
+  const vid = p => {
+    const gx = Math.round(p[0] / tol), gy = Math.round(p[1] / tol);
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) { const k = (gx + dx) + "," + (gy + dy); if (grid.has(k)) { const i = grid.get(k); if (dist(V[i], p) <= tol) return i; } }
+    V.push(p); grid.set(key(p[0], p[1]), V.length - 1); return V.length - 1;
+  };
+  const E = new Set(), adj = new Map();
+  const addE = (u, v) => { if (u === v) return; const k = u < v ? u + "_" + v : v + "_" + u; if (E.has(k)) return; E.add(k); (adj.get(u) || adj.set(u, new Set()).get(u)).add(v); (adj.get(v) || adj.set(v, new Set()).get(v)).add(u); };
+  S.forEach(([a, b], i) => {
+    const ts = [...new Set(cuts[i].map(t => +t.toFixed(6)))].sort((x, y) => x - y);
+    const ids = ts.map(t => vid([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]));
+    for (let k = 0; k + 1 < ids.length; k++) addE(ids[k], ids[k + 1]);
+  });
+  // 3. 去掉懸空線（度數 1 的節點反覆刪除）
+  const st = [...adj.keys()].filter(v => adj.get(v).size === 1);
+  while (st.length) { const v = st.pop(), n = adj.get(v); if (!n || n.size !== 1) continue; const [w] = n; adj.delete(v); const nw = adj.get(w); if (nw) { nw.delete(v); if (nw.size === 1) st.push(w); else if (!nw.size) adj.delete(w); } }
+  // 4. 各節點的鄰點依角度排序，沿半邊走出所有區塊
+  const ord = new Map();
+  for (const [v, n] of adj) ord.set(v, [...n].sort((x, y) => Math.atan2(V[x][1] - V[v][1], V[x][0] - V[v][0]) - Math.atan2(V[y][1] - V[v][1], V[y][0] - V[v][0])));
+  const used = new Set();
+  let best = null, bestA = Infinity;
+  for (const [u0, n0] of ord) for (const v0 of n0) {
+    if (used.has(u0 + ">" + v0)) continue;
+    const loop = []; let u = u0, v = v0, guard = 0;
+    while (guard++ < 5000) {
+      used.add(u + ">" + v); loop.push(u);
+      const L = ord.get(v), k = L.indexOf(u);
+      const w = L[(k - 1 + L.length) % L.length];   // 到 v 後，取緊鄰回頭邊的下一條（同一側）
+      u = v; v = w;
+      if (u === u0 && v === v0) break;
+    }
+    if (loop.length < 3) continue;
+    const P = loop.map(i => V[i]), A = Math.abs(area(P));
+    if (A < 1 || A >= bestA || !inside(q, P)) continue;
+    // 外圍邊界（包住所有區塊的那一圈）面積最大，取最小的就不會選到它
+    best = P; bestA = A;
+  }
+  if (!best) return null;
+  // 碰到搜尋範圍邊緣的區塊可能沒有封閉，放大範圍再找
+  if (best.some(p => p[0] <= box[0] + tol || p[0] >= box[2] - tol || p[1] <= box[1] + tol || p[1] >= box[3] - tol)) return null;
+  const P = dedupe(best.map(p => [+p[0].toFixed(3), +p[1].toFixed(3)]));
+  const labs = (cad.labels || []).filter(l => inside([l.x, l.y], P));
+  const onFrame = !!frame.length && P.some(p => p[0] <= tol || p[1] <= tol || p[0] >= cad.W - tol || p[1] >= cad.H - tol);
+  return { poly: P, area: +bestA.toFixed(2), labels: labs.map(l => l.t), partial: onFrame };
+}
