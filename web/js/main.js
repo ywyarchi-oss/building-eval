@@ -487,7 +487,12 @@ function drawPlan() {
     s += `<text x="${l.x}" y="${l.y}" font-size="${own ? fs * 1.35 : fs}" font-weight="${own ? 700 : 400}" text-anchor="middle" fill="${own ? "var(--ink)" : "var(--mute)"}" paint-order="stroke" stroke="var(--bg)" stroke-width="${px * 3}">${esc(l.t)}</text>`;
   });
   // 道路示意文字
-  if (R && R.ok) R.bls.filter(b => !b.drawn && b.width).forEach(b => {
+  // 弧線被切成很多小段時，每段各有一條建築線：同一條路、同一段弧只標一次（標在弧的中間那一段）
+  const grpOf = new Map((R && R.bedges || []).map(e => [e.key, e.grp || e.key]));
+  const roadGrp = new Map();
+  if (R && R.ok) R.bls.filter(b => !b.drawn && b.width).forEach(b => { const k = b.road + "|" + (grpOf.get((b.keys || [b.key])[0]) || b.key); (roadGrp.get(k) || roadGrp.set(k, []).get(k)).push(b); });
+  const midBl = bs => { const tot = bs.reduce((t, b) => t + b.f.len, 0); let acc = 0; for (const b of bs) { acc += b.f.len; if (acc >= tot / 2) return b; } return bs[0]; };
+  [...roadGrp.values()].map(midBl).forEach(b => {
     const m = b.f.at(b.f.len / 2, -Math.min(b.width, 8) / 2 - b.sb * 0), ang = Math.atan2(b.f.u[1], b.f.u[0]) * 180 / Math.PI, a2 = Math.abs(ang) > 90 ? ang + 180 : ang;
     s += `<text transform="translate(${pt(m)}) rotate(${a2.toFixed(1)})" font-size="${fs}" text-anchor="middle" fill="var(--red)" paint-order="stroke" stroke="var(--bg)" stroke-width="${px * 3}">${esc(b.label)}・${b.width} m</text>`;
   });
