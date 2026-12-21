@@ -1,7 +1,7 @@
 // 建築初期評估系統 — 畫面
 import * as G from "./geom.js";
 import { compute, newCase, PARK, PLAN, planName, ROLE, optionCombos, optionRow, rankOptions, linePts, pathNormal, shiftPath, pathAnchors, optimizePaths } from "./engine.js";
-import { parseCadastralPdf, edgeNeighbors, renderPageImage } from "./cadastral.js";
+import { parseCadastralPdf, edgeNeighbors, renderPageImage, faceAt } from "./cadastral.js";
 import { store, TRASH_DAYS } from "./store.js";
 import { cloudEnabled, cloudState, initCloud, cloudSignIn, cloudSignOut, listGuestCases, getGuests, setGuests, submitReport, updateReport, deleteReport, MAX_REPORT } from "./cloud.js";
 import { DEFAULT_SETTINGS } from "./settings.js";
@@ -198,6 +198,7 @@ function onReports() {
   if ($("top") && !(document.activeElement && document.activeElement.id === "caseName")) renderTop();
 }
 
+document.addEventListener("keydown", e => { if (e.target && e.target.id === "addNo" && e.key === "Enter") { e.preventDefault(); addLotByNo(e.target.value); } });
 document.addEventListener("focusout", e => { if (A.rpPending && e.target.closest && e.target.closest("#repWrap")) setTimeout(() => { if (!($("repWrap") || {}).contains?.(document.activeElement) || document.activeElement.tagName !== "TEXTAREA") onReports(); }, 300); });
 
 // 案件列表標題：事務所／訪客分清楚
@@ -390,7 +391,8 @@ function renderHint() {
     select: "點地界的邊可設定臨路；拖曳移動、兩指縮放",
     trace: `描繪基地：依序點基地角點（已點 ${n} 點），完成後到「基地」頁按「完成描繪」`,
     bl: n < 2 ? `畫建築線：依序點起點、轉折點、終點（已點 ${n} 點）。手指按住可移動放大鏡，放開才下點` : `已點 ${n} 點。繼續點轉折點，或按「完成這條線」`,
-    path: `手畫通路：依序點中心線（已點 ${n} 點），完成後按「完成這條」`
+    path: `手畫通路：依序點中心線（已點 ${n} 點），完成後按「完成這條」`,
+    addlot: "加入地號：點要納入基地的宗地內部（地界線圍起來的範圍），可連續加入多筆"
   }[A.mode];
   h.textContent = t || "";
   h.hidden = !t || (A.mode === "select" && matchMedia("(max-width:760px)").matches);
@@ -401,6 +403,7 @@ function renderHint() {
       bl: [["bl-undo", "↶ 上一點", n > 0 || (A.C.bl.lines || []).length > 0], ["bl-done", "完成這條線", n >= 2, "pri"], ["draw-end", "結束畫線", true]],
       path: [["path-undo", "↶ 上一點", n > 0], ["path-done", "完成這條", n >= 2, "pri"], ["draw-end", "結束", true]],
       trace: [["trace-undo", "↶ 上一點", n > 0], ["trace-done", "完成描繪", n >= 3, "pri"], ["trace-cancel", "取消", true]],
+      addlot: [["addlot-undo", "↶ 移除剛加入的", !!(A.added && A.added.length)], ["addlot-done", "完成", true, "pri"]],
       // 選取地界時：在地圖上直接設定，不必捲到下方
       select: A.sels && A.sels.length && A.C.bl.mode === "auto" ? [["edge-road", `臨路（${selGroups().length} 段）`, true, "pri"], ["sel-clear", "清除選取", true]] : null
     }[A.mode];
@@ -586,8 +589,38 @@ function snapPt(p, touch = false) {
   edges.forEach(([a, b]) => { const r = G.nearestOnSeg(p, a, b), d = G.dist(r, p); if (d < bd) { bd = d; best = r; } });
   return best || p;
 }
+// 加入地號：沿謄本地界線圈出點到的宗地（或依地號找標註位置），加入土地清單
+function addLot(q, want) {
+  const C = A.C; if (!C.cad) return;
+  const hit = C.parcels.find(p => G.inside(q, p.poly));
+  if (hit) { toast(`這裡已經是土地清單裡的「${hit.no}」`); return; }
+  const f = faceAt(C.cad, q);
+  if (!f) { toast("這個位置找不到封閉的地界，可改用「手動描繪基地」"); return; }
+  // 已有土地的內部點落在新圈到的範圍內＝重疊（凹形的地不能只看形心）
+  const inner = P => { const c = G.centroid(P); if (G.inside(c, P)) return c; const xs = P.map(v => v[0]), y = P.reduce((t, v) => t + v[1], 0) / P.length; const X = []; P.forEach((a, i) => { const b = P[(i + 1) % P.length]; if ((a[1] > y) !== (b[1] > y)) X.push(a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0])); }); X.sort((u, v) => u - v); return X.length >= 2 ? [(X[0] + X[1]) / 2, y] : [Math.min(...xs), y]; };
+  if (C.parcels.some(p => G.inside(inner(p.poly), f.poly))) { toast("圈到的範圍包含已加入的土地，請點別的位置"); return; }
+  const no = want || f.labels.find(t => !C.parcels.some(p => p.no === t)) || f.labels[0] || `宗地${C.parcels.length + 1}`;
+  const P = { no, poly: f.poly, role: "base", regArea: "", edgeLabels: edgeNeighbors(f.poly, C.cad, [...C.parcels.map(p => p.no), no]).map(x => x.label) };
+  if (f.partial) P.partial = true;
+  C.parcels.push(P);
+  (A.added = A.added || []).push(no);
+  const L = String(C.site.landnos || "").split(/[,、，\s]+/).filter(Boolean);
+  if (!/^宗地/.test(no) && !L.includes(no)) { L.push(no); C.site.landnos = L.join(","); }
+  A.img = null; changed(true);
+  toast(`已加入地號 ${no}（圖面 ${areaTxt(f.area)}，用途「基地」，可在土地清單修改）${f.partial ? "。這筆被謄本圖框切到，只算到圖內的部分" : ""}`);
+}
+function addLotByNo(no) {
+  const C = A.C; no = String(no || "").trim();
+  if (!no) { toast("請輸入地號"); return; }
+  if (C.parcels.some(p => p.no === no)) { toast(`地號 ${no} 已經在土地清單裡`); return; }
+  const l = (C.cad.labels || []).find(x => x.t === no);
+  if (!l) { toast(`謄本圖上找不到地號 ${no}；可直接在地圖上點那塊地`); return; }
+  addLot([l.x, l.y], no);
+}
+
 function planClick(p, touch = false) {
   const C = A.C;
+  if (A.mode === "addlot") { addLot(p); return; }
   if (A.mode === "select") {
     const R = A.R; if (!R || !R.bedges) return;
     const px = A.vb[2] / ($("plan").clientWidth || 600);
@@ -644,13 +677,16 @@ function tabSite() {
   <div class="card"><h3>地籍圖謄本${C.cad ? `<span class="tag">${esc(C.cad.file || "")}</span>` : ""}</h3>
     ${C.cad && C.cad.meta ? `<p class="note">${esc([C.cad.meta.office, C.cad.meta.date && "核發 " + C.cad.meta.date, "比例尺 1/" + C.cad.meta.scale].filter(Boolean).join("・"))}${C.cad.meta.scaleFound ? "" : "（謄本上找不到比例尺，暫以 1/500 計算）"}</p>` : `<p class="note">還沒有謄本。上傳後系統會讀出地界與地號。</p>`}
     <div class="seg"><label style="margin:0"><input type="file" id="pdfIn" accept="application/pdf" hidden><span style="display:inline-block;border:1px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer">${C.cad ? "重新上傳謄本" : "上傳謄本 PDF"}</span></label>
+    ${C.cad ? `<button data-act="addlot" ${A.mode === "addlot" ? 'aria-pressed="true"' : ""}>＋ 加入地號</button>` : ""}
     <button data-act="trace">${A.mode === "trace" ? "描繪中…" : "手動描繪基地"}</button>
     ${A.mode === "trace" ? `<button class="pri" data-act="trace-done" ${A.cur && A.cur.length >= 3 ? "" : "disabled"}>完成描繪</button><button data-act="trace-undo">取消上一點</button><button data-act="trace-cancel">取消</button>` : ""}</div>
     ${A.mode === "trace" ? `<p class="msg mid">在地圖上依序點基地的角點（會吸附到地界線端點），點完按「完成描繪」。</p>` : ""}
+    ${A.mode === "addlot" ? `<div class="msg mid"><p style="margin:0 0 6px">在地圖上<b>點要加入的宗地內部</b>，系統會沿謄本地界線自動圈出整筆土地；也可以直接輸入地號：</p>
+      <div class="seg"><input id="addNo" placeholder="例：131-2" inputmode="text" style="flex:1;min-width:120px"><button class="pri" data-act="addlot-no">加入</button><button data-act="addlot-done">完成</button></div></div>` : ""}
   </div>
   ${C.parcels.length ? `<div class="card"><h3>土地<span class="tag">點選用途</span></h3>
     <div class="items">${C.parcels.map((p, i) => `<div class="item parcel">
-      <div class="p-no"><b>${esc(p.no)}</b><span class="note">圖面 ${areaTxt(G.area(p.poly))}</span></div>
+      <div class="p-no"><b>${esc(p.no)}</b><span class="note">圖面 ${areaTxt(G.area(p.poly))}${p.partial ? "・只含謄本圖框內的部分" : ""}</span></div>
       <button class="p-del warn" data-act="parcel-del" data-i="${i}" aria-label="刪除 ${esc(p.no)}">刪除</button>
       <div class="p-role"><label>用途</label><select data-f="parcel.role" data-i="${i}">${Object.entries(ROLE).map(([k, t]) => `<option value="${k}" ${p.role === k ? "selected" : ""}>${t}</option>`).join("")}</select></div>
       <div class="p-reg"><label>登記面積 m²</label><input type="number" inputmode="decimal" step="0.01" data-f="parcel.regArea" data-i="${i}" value="${esc(p.regArea)}" placeholder="謄本未載"></div>
@@ -1272,6 +1308,10 @@ document.addEventListener("click", async e => {
       changed(true); return;
     }
     case "set": { setPath(C, b.dataset.f, num(b.dataset.v)); if (b.dataset.f === "layout.plan") { A.mode = b.dataset.v === "D" ? "path" : "select"; A.cur = b.dataset.v === "D" && !(C.layout.paths || []).length ? [] : null; } changed(true); return; }
+    case "addlot": if (A.mode === "addlot") { A.mode = "select"; renderCase(); return; } A.mode = "addlot"; A.cur = null; A.added = []; A.vb = C.cad ? [0, 0, C.cad.W, C.cad.H] : A.vb; renderCase(); return;
+    case "addlot-no": addLotByNo(($("addNo") || {}).value); return;
+    case "addlot-done": A.mode = "select"; A.added = []; A.vb = null; renderCase(); return;
+    case "addlot-undo": { const no = (A.added || []).pop(); const i = C.parcels.findIndex(p => p.no === no); if (i >= 0) { C.parcels.splice(i, 1); const L = String(C.site.landnos || "").split(/[,、，\s]+/).filter(x => x && x !== no); C.site.landnos = L.join(","); A.img = null; changed(true); toast(`已移除 ${no}`); } return; }
     case "trace": A.mode = "trace"; A.cur = []; A.vb = C.cad ? [0, 0, C.cad.W, C.cad.H] : A.vb; renderCase(); return;
     case "trace-undo": if (A.cur) A.cur.pop(); renderCase(); return;
     case "trace-cancel": A.mode = "select"; A.cur = null; A.vb = null; renderCase(); return;

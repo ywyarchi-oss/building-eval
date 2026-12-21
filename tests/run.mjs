@@ -487,6 +487,17 @@ console.log("使用分區：依地號範圍面積比例判定");
   ok("取樣點都在地號內", samplePoints([parcel]).length > 20);
 }
 
+console.log("加入地號：由謄本地界線圈出宗地");
+{
+  const { faceAt } = await import("../web/js/cadastral.js");
+  const fx = n => JSON.parse(fs.readFileSync(new URL(`./fixtures/${n}.json`, import.meta.url)));
+  const H = fx("hezhong-131"), F = fx("555"), K = fx("1434");
+  const at = (cad, no) => { const l = cad.labels.find(x => x.t === no); return faceAt(cad, [l.x, l.y]); };
+  ok("著色宗地的範圍與圈出的一致（131、130-13、555-8、555-9、1434）", [[H, "131"], [H, "130-13"], [F, "555-8"], [F, "555-9"], [K, "1434"]].every(([c, n]) => { const p = c.parcels.find(x => x.no === n), r = at(c, n); return r && Math.abs(r.area - p.area) < .1 && r.labels.includes(n); }));
+  ok("相鄰地號可圈出（130-12、555-1、1-3）", Math.abs(at(H, "130-12").area - 82.4) < .5 && at(F, "555-1").labels.includes("555-1") && Math.abs(at(H, "1-3").area - 89.27) < .1);
+  ok("被圖框切到的宗地：用圖框補齊並標示", at(K, "1376").partial === true && at(H, "131").partial === false);
+}
+
 // 選擇性：直接讀 PDF
 const pdfDir = path.join(DIR, "pdf");
 const pdfjsPath = process.env.PDFJS || ["node_modules/pdfjs-dist/legacy/build/pdf.mjs", "/opt/npm-tools/node_modules/pdfjs-dist/legacy/build/pdf.mjs"].map(p => path.resolve(p)).find(p => fs.existsSync(p));
