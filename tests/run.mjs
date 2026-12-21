@@ -498,6 +498,18 @@ console.log("加入地號：由謄本地界線圈出宗地");
   ok("被圖框切到的宗地：用圖框補齊並標示", at(K, "1376").partial === true && at(H, "131").partial === false);
 }
 
+console.log("基地邊界尺寸");
+{
+  const { edgeDims } = await import("../web/js/engine.js");
+  // 10 m × 20 m 矩形，其中一角是半徑 5 m 的 1/4 圓弧（切成 12 小段）
+  const arc = Array.from({ length: 13 }, (_, k) => { const t = Math.PI / 2 * k / 12; return [5 - 5 * Math.cos(t), 5 - 5 * Math.sin(t)]; });
+  const poly = [...arc, [10, 0], [10, 20], [0, 20]];
+  const C = newCase(S, "尺寸"); C.parcels = [{ no: "1", poly, role: "base", regArea: "", edgeLabels: poly.map(() => "x") }];
+  const D = edgeDims(compute(C, S).bedges), a = D.find(d => d.kind === "arc");
+  ok("弧線合成一段並算弧長（R 5 的 1/4 圓 = 7.85 m）", a && Math.abs(a.len - Math.PI * 5 / 2) < .01 && Math.abs(a.r - 5) < .01, a && a.len);
+  ok("直線段各自標長度（5、20、10、15 m）", ["5.00", "20.00", "10.00", "15.00"].every(v => D.some(d => d.kind === "line" && d.len.toFixed(2) === v)) && D.length === 5, D.map(d => d.kind + d.len.toFixed(2)).join(","));
+}
+
 // 選擇性：直接讀 PDF
 const pdfDir = path.join(DIR, "pdf");
 const pdfjsPath = process.env.PDFJS || ["node_modules/pdfjs-dist/legacy/build/pdf.mjs", "/opt/npm-tools/node_modules/pdfjs-dist/legacy/build/pdf.mjs"].map(p => path.resolve(p)).find(p => fs.existsSync(p));

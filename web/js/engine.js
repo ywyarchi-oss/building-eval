@@ -882,3 +882,41 @@ export function newCase(S, name = "新案件") {
     geo: null
   };
 }
+
+// ---------- 基地邊界尺寸 ----------
+// 每段地界邊標長度；連續短邊（弧線被切成小段，同一個 grp）合成一段：
+// 點都落在同一個圓上 → 用圓弧長 R×θ；不是圓 → 用折線總長。
+export function edgeDims(bedges) {
+  const groups = new Map();
+  (bedges || []).forEach(e => { const k = e.pno + "|" + (e.grp || e.key); (groups.get(k) || groups.set(k, []).get(k)).push(e); });
+  const out = [];
+  for (const es of groups.values()) {
+    es.sort((x, y) => x.i - y.i);
+    // 跨過多邊形起點的弧：讓順序接續（前一段的 b ＝ 下一段的 a）
+    for (let k = 0; k < es.length; k++) { const rot = es.slice(k).concat(es.slice(0, k)); if (rot.every((e, j) => !j || G.dist(rot[j - 1].b, e.a) < 1e-6)) { es.splice(0, es.length, ...rot); break; } }
+    const pts = [es[0].a, ...es.map(e => e.b)], poly = es.reduce((s, e) => s + e.len, 0);
+    const n0 = es.reduce((s, e) => G.add(s, e.n), [0, 0]), nl = Math.hypot(...n0) || 1, n = [n0[0] / nl, n0[1] / nl];
+    // 標註位置：折線長度的一半處
+    let acc = 0, pos = G.lerp(es[0].a, es[0].b, .5), dir = G.sub(es[0].b, es[0].a);
+    for (const e of es) { if (acc + e.len >= poly / 2) { pos = G.lerp(e.a, e.b, (poly / 2 - acc) / e.len); dir = G.sub(e.b, e.a); break; } acc += e.len; }
+    const d = { keys: es.map(e => e.key), kind: "line", len: poly, pos, n, ang: Math.atan2(dir[1], dir[0]) * 180 / Math.PI, a: pts[0], b: pts[pts.length - 1] };
+    if (es.length >= 2) {
+      const c = circum(pts[0], pts[Math.floor(pts.length / 2)], pts[pts.length - 1]);
+      if (c) {
+        const r = G.dist(c, pts[0]), tol = Math.max(.05, r * .01);
+        if (pts.every(p => Math.abs(G.dist(c, p) - r) <= tol)) {
+          let th = 0; for (let k = 1; k < pts.length; k++) { let t = Math.atan2(pts[k][1] - c[1], pts[k][0] - c[0]) - Math.atan2(pts[k - 1][1] - c[1], pts[k - 1][0] - c[0]); while (t > Math.PI) t -= 2 * Math.PI; while (t < -Math.PI) t += 2 * Math.PI; th += Math.abs(t); }
+          Object.assign(d, { kind: "arc", len: r * th, r, chord: G.dist(pts[0], pts[pts.length - 1]), poly });
+        } else d.kind = "poly";
+      } else d.kind = "line";
+    }
+    out.push(d);
+  }
+  return out;
+}
+function circum(a, b, c) {
+  const d = 2 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1]));
+  if (Math.abs(d) < 1e-9) return null;
+  const A2 = a[0] ** 2 + a[1] ** 2, B2 = b[0] ** 2 + b[1] ** 2, C2 = c[0] ** 2 + c[1] ** 2;
+  return [(A2 * (b[1] - c[1]) + B2 * (c[1] - a[1]) + C2 * (a[1] - b[1])) / d, (A2 * (c[0] - b[0]) + B2 * (a[0] - c[0]) + C2 * (b[0] - a[0])) / d];
+}
