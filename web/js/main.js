@@ -332,7 +332,7 @@ function renderCase() {
         <div class="mapctl">
           <button data-act="zoom-in" aria-label="放大">＋</button><button data-act="zoom-out" aria-label="縮小">－</button><button data-act="zoom-fit" aria-label="全圖">⤢</button>
           <button class="mob" data-act="map-size" aria-label="${A.big ? "縮小地圖" : "放大地圖"}">${A.big ? "▴" : "▾"}</button>
-          <button data-act="dims" aria-label="${A.noDims ? "顯示" : "隱藏"}邊界尺寸" aria-pressed="${!A.noDims}" title="邊界尺寸">尺</button>
+          <button data-act="dims" aria-label="${A.noDims ? "顯示" : "隱藏"}邊界尺寸" aria-pressed="${!A.noDims}" title="邊界尺寸"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><rect x="2.5" y="8" width="19" height="8" rx="1.5"/><path d="M6 8v3M9.5 8v4.5M13 8v3M16.5 8v4.5M20 8v3"/></svg></button>
           <button data-act="legend" aria-label="圖例" aria-pressed="${!!A.legend}">ⓘ</button></div>
         <div class="drawbar" id="drawbar"></div>
         <svg id="loupe" class="loupe" hidden aria-hidden="true"></svg>
